@@ -135,6 +135,10 @@ lgtm-distributed:
         requests:
           cpu: 20m
     rollout_operator:
+      fullnameOverride: "mimir-rollout-operator"
+      serviceAccount:
+        create: true
+        name: "mimir-rollout-operator-sa"
       resources:
         requests:
           cpu: 20m
@@ -147,6 +151,11 @@ lgtm-distributed:
       serviceAccount:
         create: true
         name: "tempo-minio-sa"
+    rollout_operator:
+      fullnameOverride: "tempo-rollout-operator"
+      serviceAccount:
+        create: true
+        name: "tempo-rollout-operator-sa"
     ingester:
       replicas: 1
 
