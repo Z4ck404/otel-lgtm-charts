@@ -126,10 +126,11 @@ lgtm-distributed:
     store_gateway:
       zoneAwareReplication:
         enabled: false
-      resources:
-        requests:
-          cpu: 20m
     minio:
+      nameOverride: "mimir-minio"
+      serviceAccount:
+        create: true
+        name: "mimir-minio-sa"
       resources:
         requests:
           cpu: 20m
@@ -140,6 +141,12 @@ lgtm-distributed:
 
   tempo:
     enabled: true
+    minio:
+      enabled: true
+      nameOverride: "tempo-minio"
+      serviceAccount:
+        create: true
+        name: "tempo-minio-sa"
     ingester:
       replicas: 1
 

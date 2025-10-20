@@ -12,6 +12,7 @@ maintainers:
   - name: Zakaria EL BAZI
     email: zakaria@elbazi.co
 dependencies:
+
   - name: lgtm-distributed
     version: "2.1.0"
     repository: https://grafana.github.io/helm-charts
