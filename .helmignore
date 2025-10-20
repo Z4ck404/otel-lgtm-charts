@@ -1,0 +1,16 @@
+# Patterns to exclude when packaging the chart
+.git/
+.gitignore
+.DS_Store
+*.swp
+*.bak
+*.tmp
+*.orig
+*~
+.project
+.idea/
+*.tmproj
+.vscode/
+*.code-workspace
+.history/
+*.log

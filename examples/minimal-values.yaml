@@ -1,0 +1,53 @@
+# Example: Minimal Configuration
+# This values file provides a minimal setup for testing
+
+lgtm:
+  enabled: true
+
+otel:
+  enabled: true
+
+# Reduce resource requirements for testing
+lgtm-distributed:
+  grafana:
+    enabled: true
+  
+  mimir:
+    enabled: true
+    # Disable Grafana Agent Operator (we use OpenTelemetry)
+    metaMonitoring:
+      grafanaAgent:
+        enabled: false
+        installOperator: false
+      serviceMonitor:
+        enabled: false
+    ingester:
+      replicas: 1
+    querier:
+      replicas: 1
+    query_scheduler:
+      replicas: 1
+  
+  tempo:
+    enabled: true
+    ingester:
+      replicas: 1
+  
+  loki:
+    enabled: true
+
+opentelemetry-kube-stack:
+  collectors:
+    gateway:
+      enabled: true
+      replicas: 1
+      resources:
+        limits:
+          cpu: 200m
+          memory: 512Mi
+        requests:
+          cpu: 100m
+          memory: 256Mi
+    
+    daemon:
+      enabled: false  # Disable daemon for minimal setup

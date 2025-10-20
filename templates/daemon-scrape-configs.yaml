@@ -1,0 +1,94 @@
+{{- if .Values.otel.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "otel-lgtm-stack.fullname" . }}-daemon-scrape-configs
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "otel-lgtm-stack.labels" . | nindent 4 }}
+data:
+  daemon_scrape_configs.yaml: |
+    # Scrape config for prometheus metrics from pods with prometheus.io/scrape=true annotation
+    - job_name: 'kubernetes-pods'
+      kubernetes_sd_configs:
+        - role: pod
+          namespaces:
+            own_namespace: false
+      relabel_configs:
+        # Only scrape pods with prometheus.io/scrape annotation
+        - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+          action: keep
+          regex: true
+        # Use the prometheus.io/path annotation for the scrape path
+        - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+          action: replace
+          target_label: __metrics_path__
+          regex: (.+)
+        # Use the prometheus.io/port annotation for the port
+        - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+          action: replace
+          regex: ([^:]+)(?::\d+)?;(\d+)
+          replacement: $1:$2
+          target_label: __address__
+        # Add pod metadata as labels
+        - action: labelmap
+          regex: __meta_kubernetes_pod_label_(.+)
+        - source_labels: [__meta_kubernetes_namespace]
+          action: replace
+          target_label: namespace
+        - source_labels: [__meta_kubernetes_pod_name]
+          action: replace
+          target_label: pod
+        - source_labels: [__meta_kubernetes_pod_container_name]
+          action: replace
+          target_label: container
+        # Only scrape pods running on the same node as this daemon
+        - source_labels: [__meta_kubernetes_pod_node_name]
+          action: keep
+          regex: ${env:K8S_NODE_NAME}
+
+    # Scrape kubelet cAdvisor metrics
+    - job_name: 'kubernetes-cadvisor'
+      scheme: https
+      tls_config:
+        ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+      bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+      kubernetes_sd_configs:
+        - role: node
+      relabel_configs:
+        - action: labelmap
+          regex: __meta_kubernetes_node_label_(.+)
+        - target_label: __address__
+          replacement: kubernetes.default.svc:443
+        - source_labels: [__meta_kubernetes_node_name]
+          regex: (.+)
+          target_label: __metrics_path__
+          replacement: /api/v1/nodes/$1/proxy/metrics/cadvisor
+        # Only scrape the local node
+        - source_labels: [__meta_kubernetes_node_name]
+          action: keep
+          regex: ${env:K8S_NODE_NAME}
+
+    # Scrape node-exporter if deployed
+    - job_name: 'node-exporter'
+      kubernetes_sd_configs:
+        - role: pod
+      relabel_configs:
+        - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+          action: keep
+          regex: prometheus-node-exporter
+        - source_labels: [__meta_kubernetes_pod_node_name]
+          action: keep
+          regex: ${env:K8S_NODE_NAME}
+        - source_labels: [__meta_kubernetes_namespace]
+          action: replace
+          target_label: namespace
+        - source_labels: [__meta_kubernetes_pod_name]
+          action: replace
+          target_label: pod
+        - source_labels: [__address__]
+          action: replace
+          regex: ([^:]+)(?::\d+)?
+          replacement: $1:9100
+          target_label: __address__
+{{- end }}

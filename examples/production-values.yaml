@@ -1,0 +1,363 @@
+# Example: Production Configuration
+# This values file provides production-ready settings with HA and proper resource allocation
+
+global:
+  clusterName: "production-cluster"
+
+lgtm:
+  enabled: true
+
+otel:
+  enabled: true
+
+lgtm-distributed:
+  grafana:
+    enabled: true
+    replicas: 2
+    resources:
+      limits:
+        cpu: 500m
+        memory: 512Mi
+      requests:
+        cpu: 200m
+        memory: 256Mi
+    persistence:
+      enabled: true
+      size: 10Gi
+    ingress:
+      enabled: true
+      hosts:
+        - grafana.example.com
+      tls:
+        - secretName: grafana-tls
+          hosts:
+            - grafana.example.com
+  
+  loki:
+    enabled: true
+    ingester:
+      replicas: 3
+    distributor:
+      replicas: 3
+    querier:
+      replicas: 3
+    queryFrontend:
+      replicas: 2
+  
+  mimir:
+    enabled: true
+    # Disable Grafana Agent Operator (we use OpenTelemetry)
+    metaMonitoring:
+      grafanaAgent:
+        enabled: false
+        installOperator: false
+      serviceMonitor:
+        enabled: false
+    alertmanager:
+      replicas: 3
+      resources:
+        requests:
+          cpu: 100m
+          memory: 256Mi
+        limits:
+          cpu: 500m
+          memory: 512Mi
+    compactor:
+      replicas: 2
+      resources:
+        requests:
+          cpu: 100m
+          memory: 512Mi
+        limits:
+          cpu: 1000m
+          memory: 1Gi
+    distributor:
+      replicas: 3
+      resources:
+        requests:
+          cpu: 200m
+          memory: 512Mi
+        limits:
+          cpu: 1000m
+          memory: 1Gi
+    ingester:
+      replicas: 3
+      zoneAwareReplication:
+        enabled: true
+      resources:
+        requests:
+          cpu: 200m
+          memory: 1Gi
+        limits:
+          cpu: 1000m
+          memory: 2Gi
+    querier:
+      replicas: 3
+      resources:
+        requests:
+          cpu: 200m
+          memory: 512Mi
+        limits:
+          cpu: 1000m
+          memory: 1Gi
+    query_frontend:
+      replicas: 2
+      resources:
+        requests:
+          cpu: 200m
+          memory: 512Mi
+        limits:
+          cpu: 1000m
+          memory: 1Gi
+    store_gateway:
+      replicas: 3
+      zoneAwareReplication:
+        enabled: true
+      resources:
+        requests:
+          cpu: 200m
+          memory: 1Gi
+        limits:
+          cpu: 1000m
+          memory: 2Gi
+  
+  tempo:
+    enabled: true
+    ingester:
+      replicas: 3
+      resources:
+        requests:
+          cpu: 500m
+          memory: 1Gi
+        limits:
+          cpu: 2000m
+          memory: 2Gi
+    distributor:
+      replicas: 3
+      resources:
+        requests:
+          cpu: 200m
+          memory: 512Mi
+        limits:
+          cpu: 1000m
+          memory: 1Gi
+    querier:
+      replicas: 3
+      resources:
+        requests:
+          cpu: 200m
+          memory: 512Mi
+        limits:
+          cpu: 1000m
+          memory: 1Gi
+    queryFrontend:
+      replicas: 2
+      resources:
+        requests:
+          cpu: 200m
+          memory: 256Mi
+        limits:
+          cpu: 500m
+          memory: 512Mi
+
+opentelemetry-kube-stack:
+  clusterName: "production-cluster"
+  
+  collectors:
+    gateway:
+      enabled: true
+      replicas: 3
+      resources:
+        limits:
+          cpu: 1000m
+          memory: 2Gi
+        requests:
+          cpu: 500m
+          memory: 1Gi
+      
+      autoscaler:
+        minReplicas: 3
+        maxReplicas: 10
+        targetCPUUtilization: 70
+        targetMemoryUtilization: 80
+      
+      podDisruptionBudget:
+        maxUnavailable: 1
+      
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app.kubernetes.io/component
+                      operator: In
+                      values:
+                        - opentelemetry-collector
+                topologyKey: kubernetes.io/hostname
+      
+      config:
+        receivers:
+          otlp:
+            protocols:
+              grpc:
+                endpoint: 0.0.0.0:4317
+                max_recv_msg_size_mib: 16
+              http:
+                endpoint: 0.0.0.0:4318
+        
+        processors:
+          batch:
+            send_batch_size: 10000
+            timeout: 10s
+            send_batch_max_size: 11000
+          
+          memory_limiter:
+            check_interval: 1s
+            limit_percentage: 75
+            spike_limit_percentage: 15
+          
+          resourcedetection:
+            detectors: [env, system]
+            timeout: 2s
+            override: false
+          
+          # Add cluster name attribute
+          resource:
+            attributes:
+              - key: k8s.cluster.name
+                value: production-cluster
+                action: insert
+        
+        exporters:
+          loki:
+            endpoint: http://{{ .Release.Name }}-lgtm-distributed-loki-gateway/loki/api/v1/push
+            tls:
+              insecure: true
+            retry_on_failure:
+              enabled: true
+              initial_interval: 5s
+              max_interval: 30s
+              max_elapsed_time: 300s
+            default_labels_enabled:
+              exporter: false
+              job: false
+              instance: false
+          
+          otlphttp/mimir:
+            endpoint: http://{{ .Release.Name }}-lgtm-distributed-mimir-nginx/otlp
+            tls:
+              insecure: true
+            retry_on_failure:
+              enabled: true
+              initial_interval: 5s
+              max_interval: 30s
+              max_elapsed_time: 300s
+          
+          otlp/tempo:
+            endpoint: "{{ .Release.Name }}-lgtm-distributed-tempo-distributor:4317"
+            tls:
+              insecure: true
+            retry_on_failure:
+              enabled: true
+              initial_interval: 5s
+              max_interval: 30s
+              max_elapsed_time: 300s
+          
+          # Prometheus metrics for monitoring the collector itself
+          prometheus:
+            endpoint: 0.0.0.0:8888
+        
+        service:
+          telemetry:
+            metrics:
+              address: 0.0.0.0:8888
+          pipelines:
+            traces:
+              receivers: [otlp]
+              processors: [memory_limiter, resourcedetection, resource, batch]
+              exporters: [otlp/tempo]
+            
+            metrics:
+              receivers: [otlp]
+              processors: [memory_limiter, resourcedetection, resource, batch]
+              exporters: [otlphttp/mimir]
+            
+            logs:
+              receivers: [otlp]
+              processors: [memory_limiter, resourcedetection, resource, batch]
+              exporters: [loki]
+    
+    daemon:
+      enabled: true
+      resources:
+        limits:
+          cpu: 300m
+          memory: 750Mi
+        requests:
+          cpu: 150m
+          memory: 375Mi
+      
+      presets:
+        logsCollection:
+          enabled: true
+          includeCollectorLogs: true
+          storeCheckpoints: true
+        kubeletMetrics:
+          enabled: true
+        hostMetrics:
+          enabled: true
+        kubernetesAttributes:
+          enabled: true
+          extractAllPodLabels: true
+          extractAllPodAnnotations: false
+      
+      tolerations:
+        - operator: Exists
+          effect: NoSchedule
+        - operator: Exists
+          effect: NoExecute
+  
+  # Enable instrumentation for auto-instrumentation
+  instrumentation:
+    enabled: true
+    exporter:
+      endpoint: http://{{ .Release.Name }}-otel-daemon:4317
+    resource:
+      addK8sUIDAttributes: true
+      resourceAttributes:
+        environment: production
+    propagators:
+      - tracecontext
+      - baggage
+      - b3
+
+  gatewayExposure:
+    service:
+      enabled: true
+      type: LoadBalancer
+      annotations:
+        service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
+      loadBalancerSourceRanges:
+        - 10.0.0.0/8
+    ingress:
+      enabled: true
+      className: nginx
+      annotations:
+        nginx.ingress.kubernetes.io/backend-protocol: "GRPC"
+      hosts:
+        - host: otlp.example.com
+          paths:
+            - path: /grpc
+              pathType: Prefix
+              portName: otlp-grpc
+            - path: /otlp
+              pathType: Prefix
+              port: 4318
+      tls:
+        - secretName: otlp-gateway-cert
+          hosts:
+            - otlp.example.com
+    gatewayAPI:
+      enabled: false

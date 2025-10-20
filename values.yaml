@@ -1,0 +1,428 @@
+# ============================================================================
+# OTEL-LGTM Stack Configuration
+# ============================================================================
+# This chart deploys:
+#   1. LGTM Stack (via lgtm-distributed chart):
+#      - Loki: Log aggregation and storage
+#      - Grafana: Visualization and dashboards  
+#      - Tempo: Distributed tracing backend
+#      - Mimir: Prometheus-compatible metrics storage (replaces Prometheus)
+#
+#   2. OpenTelemetry Components (via opentelemetry-kube-stack chart):
+#      - Gateway Collector: Central OTLP receiver that routes data to LGTM
+#      - Daemon Collector: Node-level collection (logs, metrics, events)
+#      - Operator: Manages collector lifecycle
+#
+# Data Flow:
+#   Apps (OTLP) -> Daemon Collector -> Gateway Collector -> LGTM Stack
+#                                                          ├─> Loki (logs)
+#                                                          ├─> Mimir (metrics)
+#                                                          └─> Tempo (traces)
+#
+# Note: Prometheus CRDs are installed for scrape configuration only.
+#       Mimir is used as the actual metrics backend (not Prometheus server).
+# ============================================================================
+
+# Global configuration
+global:
+  clusterName: "my-cluster"
+
+# LGTM Stack Configuration
+lgtm:
+  enabled: true
+
+# OpenTelemetry Configuration
+otel:
+  enabled: true
+
+# LGTM Distributed Chart Values
+lgtm-distributed:
+  grafana:
+    enabled: true
+    datasources:
+      datasources.yaml:
+        apiVersion: 1
+        datasources:
+          - name: Loki
+            uid: loki
+            type: loki
+            url: http://{{ .Release.Name }}-lgtm-distributed-loki-gateway
+            isDefault: false
+          - name: Mimir
+            uid: prom
+            type: prometheus
+            url: http://{{ .Release.Name }}-lgtm-distributed-mimir-nginx/prometheus
+            isDefault: true
+          - name: Tempo
+            uid: tempo
+            type: tempo
+            url: http://{{ .Release.Name }}-lgtm-distributed-tempo-query-frontend:3100
+            isDefault: false
+            jsonData:
+              tracesToLogsV2:
+                datasourceUid: loki
+              lokiSearch:
+                datasourceUid: loki
+              tracesToMetrics:
+                datasourceUid: prom
+              serviceMap:
+                datasourceUid: prom
+
+  loki:
+    enabled: true
+
+  mimir:
+    enabled: true
+    # Disable Grafana Agent Operator (we use OpenTelemetry instead)
+    metaMonitoring:
+      grafanaAgent:
+        enabled: false
+        installOperator: false  # We use OpenTelemetry for all telemetry collection
+      serviceMonitor:
+        enabled: false  # Disable since we're using OTEL, not Prometheus Operator
+      dashboards:
+        enabled: false  # Can enable later if you want to see Mimir self-monitoring dashboards
+    alertmanager:
+      resources:
+        requests:
+          cpu: 20m
+    compactor:
+      resources:
+        requests:
+          cpu: 20m
+    distributor:
+      resources:
+        requests:
+          cpu: 20m
+    ingester:
+      replicas: 2
+      zoneAwareReplication:
+        enabled: false
+      resources:
+        requests:
+          cpu: 20m
+    overrides_exporter:
+      resources:
+        requests:
+          cpu: 20m
+    querier:
+      replicas: 1
+      resources:
+        requests:
+          cpu: 20m
+    query_frontend:
+      resources:
+        requests:
+          cpu: 20m
+    query_scheduler:
+      replicas: 1
+      resources:
+        requests:
+          cpu: 20m
+    ruler:
+      resources:
+        requests:
+          cpu: 20m
+    store_gateway:
+      zoneAwareReplication:
+        enabled: false
+      resources:
+        requests:
+          cpu: 20m
+    minio:
+      resources:
+        requests:
+          cpu: 20m
+    rollout_operator:
+      resources:
+        requests:
+          cpu: 20m
+
+  tempo:
+    enabled: true
+    ingester:
+      replicas: 1
+
+  grafana-oncall:
+    enabled: false
+
+# OpenTelemetry Kube Stack Values
+opentelemetry-kube-stack:
+  fullnameOverride: "otel"
+  clusterName: ""
+
+  # OpenTelemetry Operator
+  opentelemetry-operator:
+    enabled: true
+    manager:
+      collectorImage:
+        repository: otel/opentelemetry-collector-k8s
+    admissionWebhooks:
+      failurePolicy: "Ignore"
+    crds:
+      create: false
+
+  # CRDs
+  # installOtel: Install OpenTelemetry CRDs (OpenTelemetryCollector, Instrumentation, etc.)
+  # installPrometheus: Install Prometheus Operator CRDs (ServiceMonitor, PodMonitor, etc.)
+  #   Note: This only installs the CRDs for configuration, NOT a Prometheus server.
+  #   We use Mimir (in LGTM stack) as the actual metrics backend.
+  #   These CRDs are used by the daemon collector for Prometheus scrape_configs.
+  crds:
+    installOtel: true
+    installPrometheus: true  # CRDs only - no Prometheus server installed
+
+  # Default collector configuration
+  defaultCRConfig:
+    enabled: false
+
+  # Collectors configuration
+  collectors:
+    # Gateway collector - receives from agents and forwards to LGTM
+    gateway:
+      enabled: true
+      mode: deployment
+      suffix: gateway
+      replicas: 2
+      resources:
+        limits:
+          cpu: 500m
+          memory: 1Gi
+        requests:
+          cpu: 200m
+          memory: 512Mi
+      
+      config:
+        receivers:
+          otlp:
+            protocols:
+              grpc:
+                endpoint: 0.0.0.0:4317
+              http:
+                endpoint: 0.0.0.0:4318
+
+        processors:
+          batch:
+            send_batch_size: 10000
+            timeout: 10s
+            send_batch_max_size: 11000
+          
+          memory_limiter:
+            check_interval: 1s
+            limit_percentage: 75
+            spike_limit_percentage: 15
+          
+          resourcedetection:
+            detectors: [env, system]
+            timeout: 2s
+            override: false
+
+        exporters:
+          # Export logs to Loki (LGTM stack) with minimal processing
+          loki:
+            endpoint: http://{{ .Release.Name }}-lgtm-distributed-loki-gateway/loki/api/v1/push
+            tls:
+              insecure: true
+            default_labels_enabled:
+              exporter: false
+              job: false
+              instance: false
+
+          # Export metrics to Mimir (LGTM stack - Prometheus-compatible long-term storage)
+          # Note: Mimir replaces Prometheus for metrics storage
+          otlphttp/mimir:
+            endpoint: http://{{ .Release.Name }}-lgtm-distributed-mimir-nginx/otlp
+            tls:
+              insecure: true
+          
+          # Export traces to Tempo (LGTM stack)
+          otlp/tempo:
+            endpoint: "{{ .Release.Name }}-lgtm-distributed-tempo-distributor:4317"
+            tls:
+              insecure: true
+          
+          # Debug exporter for troubleshooting
+          debug:
+            verbosity: detailed
+            sampling_initial: 5
+            sampling_thereafter: 200
+
+        service:
+          pipelines:
+            traces:
+              receivers: [otlp]
+              processors: [memory_limiter, resourcedetection, batch]
+              exporters: [otlp/tempo, debug]
+            
+            metrics:
+              receivers: [otlp]
+              processors: [memory_limiter, resourcedetection, batch]
+              exporters: [otlphttp/mimir, debug]
+            
+            logs:
+              receivers: [otlp]
+              processors: [memory_limiter, batch]
+              exporters: [loki, debug]
+
+      # Service configuration to expose the gateway
+      ports:
+        - name: otlp-grpc
+          port: 4317
+          targetPort: 4317
+          protocol: TCP
+        - name: otlp-http
+          port: 4318
+          targetPort: 4318
+          protocol: TCP
+
+    # Daemon collector - runs on each node for node-level collection
+    daemon:
+      enabled: true
+      mode: daemonset
+      suffix: daemon
+      resources:
+        limits:
+          cpu: 200m
+          memory: 500Mi
+        requests:
+          cpu: 100m
+          memory: 250Mi
+      
+      scrape_configs_file: "daemon_scrape_configs.yaml"
+      
+      presets:
+        logsCollection:
+          enabled: true
+          includeCollectorLogs: true
+        kubeletMetrics:
+          enabled: true
+        hostMetrics:
+          enabled: true
+        kubernetesAttributes:
+          enabled: true
+      
+      config:
+        receivers:
+          otlp:
+            protocols:
+              grpc:
+                endpoint: 0.0.0.0:4317
+              http:
+                endpoint: 0.0.0.0:4318
+
+        processors:
+          resourcedetection/env:
+            detectors: [env, k8snode]
+            timeout: 2s
+            override: false
+          
+          resource/hostname:
+            attributes:
+              - key: host.name
+                from_attribute: k8s.node.name
+                action: insert
+          
+          batch:
+            send_batch_size: 1000
+            timeout: 1s
+            send_batch_max_size: 1500
+
+        exporters:
+          # Forward to gateway
+          otlp/gateway:
+            endpoint: "{{ .Release.Name }}-otel-gateway:4317"
+            tls:
+              insecure: true
+
+        service:
+          pipelines:
+            traces:
+              receivers: [otlp]
+              processors: [resourcedetection/env, resource/hostname, batch]
+              exporters: [otlp/gateway]
+            
+            metrics:
+              receivers: [otlp]
+              processors: [resourcedetection/env, resource/hostname, batch]
+              exporters: [otlp/gateway]
+            
+            logs:
+              receivers: [otlp]
+              processors: [resourcedetection/env, resource/hostname, batch]
+              exporters: [otlp/gateway]
+
+  # Cluster role
+  clusterRole:
+    enabled: true
+
+  # Instrumentation
+  instrumentation:
+    enabled: false
+    exporter:
+      endpoint: http://{{ .Release.Name }}-otel-daemon:4317
+    resource:
+      addK8sUIDAttributes: true
+    propagators:
+      - tracecontext
+      - baggage
+      - b3
+
+  # Exposure configuration for the OTLP gateway
+  gatewayExposure:
+    # Optional dedicated Service (e.g. LoadBalancer / NodePort) that targets the gateway pods.
+    service:
+      enabled: false
+      name: ""
+      type: LoadBalancer
+      annotations: {}
+      labels: {}
+      selector: {}
+      loadBalancerIP: ""
+      loadBalancerSourceRanges: []
+      externalTrafficPolicy: ""
+      internalTrafficPolicy: ""
+      ports:
+        - name: otlp-grpc
+          port: 4317
+          targetPort: 4317
+          protocol: TCP
+        - name: otlp-http
+          port: 4318
+          targetPort: 4318
+          protocol: TCP
+
+    # Optional Ingress targeting the gateway Service for OTLP/HTTP (and optionally gRPC if supported).
+    ingress:
+      enabled: false
+      name: ""
+      className: ""
+      annotations: {}
+      labels: {}
+      serviceName: ""
+      hosts:
+        - host: ""
+          paths:
+            - path: /
+              pathType: Prefix
+              port: 4318
+      tls: []
+
+    # Gateway API exposure (TCPRoute for gRPC and HTTPRoute for OTLP/HTTP).
+    gatewayAPI:
+      enabled: false
+      serviceName: ""
+      parentRefs: []
+      hostnames: []
+      grpc:
+        enabled: true
+        name: ""
+        port: 4317
+        parentRefs: []
+        hostnames: []
+      http:
+        enabled: true
+        name: ""
+        port: 4318
+        parentRefs: []
+        hostnames: []
+        matches: []

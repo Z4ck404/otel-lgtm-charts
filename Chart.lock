@@ -1,0 +1,9 @@
+dependencies:
+- name: lgtm-distributed
+  repository: https://grafana.github.io/helm-charts
+  version: 2.1.0
+- name: opentelemetry-kube-stack
+  repository: https://open-telemetry.github.io/opentelemetry-helm-charts
+  version: 0.11.1
+digest: sha256:d71b4c1249f2e4064c11668250f82e67252fb8e6aa69e79828b9caa3e1b833c4
+generated: "2025-10-19T17:08:52.862742+02:00"

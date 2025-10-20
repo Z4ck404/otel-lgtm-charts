@@ -1,0 +1,79 @@
+# Development Values
+# This file can be used for local development and testing
+# Copy this to values-local.yaml and customize as needed
+
+global:
+  clusterName: "dev-cluster"
+
+lgtm:
+  enabled: true
+
+otel:
+  enabled: true
+
+# Minimal LGTM configuration for development
+lgtm-distributed:
+  grafana:
+    enabled: true
+    adminPassword: "admin"  # Change in production!
+    persistence:
+      enabled: false  # Enable for persistent storage
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 200m
+        memory: 256Mi
+
+  loki:
+    enabled: true
+    loki:
+      commonConfig:
+        replication_factor: 1
+      storage:
+        type: 'filesystem'
+    singleBinary:
+      replicas: 1
+
+  mimir:
+    enabled: true
+    ingester:
+      replicas: 1
+    querier:
+      replicas: 1
+    query_scheduler:
+      replicas: 1
+
+  tempo:
+    enabled: true
+    ingester:
+      replicas: 1
+
+# Minimal OpenTelemetry configuration
+opentelemetry-kube-stack:
+  collectors:
+    gateway:
+      enabled: true
+      replicas: 1
+      resources:
+        requests:
+          cpu: 100m
+          memory: 256Mi
+        limits:
+          cpu: 200m
+          memory: 512Mi
+      
+      # Enable debug exporter for development
+      config:
+        exporters:
+          debug:
+            verbosity: detailed
+            sampling_initial: 5
+            sampling_thereafter: 10
+
+    daemon:
+      enabled: false  # Disable daemon for minimal setup
+
+  instrumentation:
+    enabled: false  # Enable if you want auto-instrumentation

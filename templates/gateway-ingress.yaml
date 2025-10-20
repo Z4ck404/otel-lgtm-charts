@@ -1,0 +1,46 @@
+{{- $ing := (index .Values "opentelemetry-kube-stack" "gatewayExposure" "ingress") | default dict -}}
+{{- if and $ing.enabled (.Values.otel.enabled) -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ default (printf "%s-otlp" (include "otel-lgtm-stack.gatewayCollectorServiceName" .)) $ing.name | trunc 63 | trimSuffix "-" }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "otel-lgtm-stack.labels" . | nindent 4 }}
+    app.kubernetes.io/component: otel-gateway-ingress
+    {{- with $ing.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with $ing.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $ing.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with $ing.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- $serviceName := default (include "otel-lgtm-stack.gatewayCollectorServiceName" .) $ing.serviceName }}
+    {{- range $host := (default list $ing.hosts) }}
+    - {{- if $host.host }} host: {{ $host.host }}{{ end }}
+      http:
+        paths:
+          {{- range $path := (default list $host.paths) }}
+          - path: {{ default "/" $path.path }}
+            pathType: {{ default "ImplementationSpecific" $path.pathType }}
+            backend:
+              service:
+                name: {{ default $serviceName $path.serviceName }}
+                port:
+                  {{- if $path.portName }}
+                  name: {{ $path.portName }}
+                  {{- else }}
+                  number: {{ default 4318 $path.port }}
+                  {{- end }}
+          {{- end }}
+    {{- end }}
+{{- end }}

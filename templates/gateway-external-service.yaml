@@ -1,0 +1,49 @@
+{{- $exposure := (index .Values "opentelemetry-kube-stack" "gatewayExposure" "service") | default dict -}}
+{{- if and $exposure.enabled (.Values.otel.enabled) -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ default (printf "%s-ext" (include "otel-lgtm-stack.gatewayCollectorServiceName" .)) $exposure.name | trunc 63 | trimSuffix "-" }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "otel-lgtm-stack.labels" . | nindent 4 }}
+    app.kubernetes.io/component: otel-gateway-external
+    {{- with $exposure.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with $exposure.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ default "LoadBalancer" $exposure.type }}
+  {{- with $exposure.loadBalancerIP }}
+  loadBalancerIP: {{ . }}
+  {{- end }}
+  {{- with $exposure.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with $exposure.externalTrafficPolicy }}
+  externalTrafficPolicy: {{ . }}
+  {{- end }}
+  {{- with $exposure.internalTrafficPolicy }}
+  internalTrafficPolicy: {{ . }}
+  {{- end }}
+  selector:
+    {{- with $exposure.selector }}
+    {{- toYaml . | nindent 4 }}
+    {{- else }}
+    {{- include "otel-lgtm-stack.gatewaySelectorLabels" . | nindent 4 }}
+    {{- end }}
+  ports:
+    {{- range $port := (default (list) $exposure.ports) }}
+    - name: {{ $port.name }}
+      port: {{ $port.port }}
+      targetPort: {{ default $port.port $port.targetPort }}
+      protocol: {{ default "TCP" $port.protocol }}
+      {{- with $port.nodePort }}
+      nodePort: {{ . }}
+      {{- end }}
+    {{- end }}
+{{- end }}

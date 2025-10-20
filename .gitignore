@@ -1,0 +1,25 @@
+# Helm
+*.tgz
+charts/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Temporary files
+*.tmp
+*.bak
+*.orig
+
+# Test outputs
+test-output/
+*.log
+
+# Local development
+values-local.yaml
+secrets.yaml
+.env

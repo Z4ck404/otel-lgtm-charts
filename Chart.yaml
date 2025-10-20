@@ -1,0 +1,22 @@
+apiVersion: v2
+name: otel-lgtm-stack
+description: A Helm chart for deploying LGTM stack (Loki, Grafana, Tempo, Mimir) with OpenTelemetry Gateway
+type: application
+version: 0.1.0
+appVersion: "1.0"
+home: https://github.com/grafana/helm-charts
+sources:
+  - https://github.com/grafana/helm-charts/tree/main/charts/lgtm-distributed
+  - https://github.com/open-telemetry/opentelemetry-helm-charts
+maintainers:
+  - name: Zakaria EL BAZI
+    email: zakaria@elbazi.co
+dependencies:
+  - name: lgtm-distributed
+    version: "2.1.0"
+    repository: https://grafana.github.io/helm-charts
+    condition: lgtm.enabled
+  - name: opentelemetry-kube-stack
+    version: "0.11.1"
+    repository: https://open-telemetry.github.io/opentelemetry-helm-charts
+    condition: otel.enabled
