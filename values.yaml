@@ -46,17 +46,17 @@ lgtm-distributed:
           - name: Loki
             uid: loki
             type: loki
-            url: http://{{ .Release.Name }}-lgtm-distributed-loki-gateway
+            url: http://{{ .Release.Name }}-loki-gateway
             isDefault: false
           - name: Mimir
             uid: prom
             type: prometheus
-            url: http://{{ .Release.Name }}-lgtm-distributed-mimir-nginx/prometheus
+            url: http://{{ .Release.Name }}-mimir-nginx/prometheus
             isDefault: true
           - name: Tempo
             uid: tempo
             type: tempo
-            url: http://{{ .Release.Name }}-lgtm-distributed-tempo-query-frontend:3100
+            url: http://{{ .Release.Name }}-tempo-query-frontend:3100
             isDefault: false
             jsonData:
               tracesToLogsV2:
@@ -70,9 +70,18 @@ lgtm-distributed:
 
   loki:
     enabled: true
+    loki:
+      structuredConfig:
+        limits_config:
+          allow_structured_metadata: true
+          volume_enabled: true
 
   mimir:
     enabled: true
+    mimir:
+      structuredConfig:
+        limits:
+          max_label_names_per_series: 50  # Increased from default 30 to handle OTEL metrics
     # Disable Grafana Agent Operator (we use OpenTelemetry instead)
     metaMonitoring:
       grafanaAgent:
@@ -126,11 +135,6 @@ lgtm-distributed:
     store_gateway:
       zoneAwareReplication:
         enabled: false
-    minio:
-      nameOverride: "mimir-minio"
-      serviceAccount:
-        create: true
-        name: "mimir-minio-sa"
       resources:
         requests:
           cpu: 20m
@@ -172,7 +176,7 @@ opentelemetry-kube-stack:
     enabled: true
     manager:
       collectorImage:
-        repository: otel/opentelemetry-collector-k8s
+        repository: otel/opentelemetry-collector-contrib
     admissionWebhooks:
       failurePolicy: "Ignore"
     crds:
@@ -196,7 +200,7 @@ opentelemetry-kube-stack:
   collectors:
     # Gateway collector - receives from agents and forwards to LGTM
     gateway:
-      enabled: true
+      enabled: false
       mode: deployment
       suffix: gateway
       replicas: 2
@@ -234,26 +238,17 @@ opentelemetry-kube-stack:
             override: false
 
         exporters:
-          # Export logs to Loki (LGTM stack) with minimal processing
-          loki:
-            endpoint: http://{{ .Release.Name }}-lgtm-distributed-loki-gateway/loki/api/v1/push
-            tls:
-              insecure: true
-            default_labels_enabled:
-              exporter: false
-              job: false
-              instance: false
-
-          # Export metrics to Mimir (LGTM stack - Prometheus-compatible long-term storage)
-          # Note: Mimir replaces Prometheus for metrics storage
+          # Export metrics to Mimir (LGTM stack) via nginx gateway with OTLP
           otlphttp/mimir:
-            endpoint: http://{{ .Release.Name }}-lgtm-distributed-mimir-nginx/otlp
+            endpoint: http://{{ .Release.Name }}-mimir-nginx:80/otlp
+            headers:
+              X-Scope-OrgID: "anonymous"
             tls:
               insecure: true
           
           # Export traces to Tempo (LGTM stack)
           otlp/tempo:
-            endpoint: "{{ .Release.Name }}-lgtm-distributed-tempo-distributor:4317"
+            endpoint: "{{ .Release.Name }}-tempo-distributor:4317"
             tls:
               insecure: true
           
@@ -275,10 +270,12 @@ opentelemetry-kube-stack:
               processors: [memory_limiter, resourcedetection, batch]
               exporters: [otlphttp/mimir, debug]
             
-            logs:
-              receivers: [otlp]
-              processors: [memory_limiter, batch]
-              exporters: [loki, debug]
+            # Logs are collected by daemon via filelog receiver and sent to Loki via native API
+            # OTLP logs not supported well by Loki, so disabling this pipeline
+            #logs:
+            #  receivers: [otlp]
+            #  processors: [memory_limiter, batch]
+            #  exporters: [debug]
 
       # Service configuration to expose the gateway
       ports:
@@ -344,9 +341,16 @@ opentelemetry-kube-stack:
             send_batch_max_size: 1500
 
         exporters:
-          # Forward to gateway
-          otlp/gateway:
-            endpoint: "{{ .Release.Name }}-otel-gateway:4317"
+          # Send directly to LGTM stack
+          otlphttp/mimir:
+            endpoint: http://{{ .Release.Name }}-mimir-nginx:80/otlp
+            headers:
+              X-Scope-OrgID: "anonymous"
+            tls:
+              insecure: true
+          
+          otlp/tempo:
+            endpoint: "{{ .Release.Name }}-tempo-distributor:4317"
             tls:
               insecure: true
 
@@ -355,17 +359,16 @@ opentelemetry-kube-stack:
             traces:
               receivers: [otlp]
               processors: [resourcedetection/env, resource/hostname, batch]
-              exporters: [otlp/gateway]
+              exporters: [otlp/tempo]
             
             metrics:
               receivers: [otlp]
               processors: [resourcedetection/env, resource/hostname, batch]
-              exporters: [otlp/gateway]
+              exporters: [otlphttp/mimir]
             
-            logs:
-              receivers: [otlp]
-              processors: [resourcedetection/env, resource/hostname, batch]
-              exporters: [otlp/gateway]
+            # Logs are collected via filelog receiver (presets.logsCollection)
+            # and sent directly to Loki via the chart's native integration
+            # OTLP logs not fully supported, using file-based collection instead
 
   # Cluster role
   clusterRole:

@@ -52,17 +52,35 @@ discover_gateway() {
 GATEWAY_ADDR=$(discover_gateway "${3:-}")
 echo "📤 Sending demo span to ${GATEWAY_ADDR}"
 
+# Use curl to send a test OTLP trace via HTTP
 kubectl run -n "${NAMESPACE}" \
-  --image=ghcr.io/lightstep/otel-cli:latest \
+  --image=curlimages/curl:latest \
   --restart=Never \
   --rm \
-  --attach \
-  otel-cli-test \
-  -- otel-cli span \
-  --name="helm-smoke-test" \
-  --service "helm-test-service" \
-  --span-kind client \
-  --endpoint "${GATEWAY_ADDR}" \
-  --insecure
+  -i \
+  test-otlp \
+  -- sh -c "curl -X POST http://${GATEWAY_ADDR%:*}:4318/v1/traces \
+    -H 'Content-Type: application/json' \
+    -d '{
+      \"resourceSpans\": [{
+        \"resource\": {
+          \"attributes\": [{
+            \"key\": \"service.name\",
+            \"value\": {\"stringValue\": \"helm-test-service\"}
+          }]
+        },
+        \"scopeSpans\": [{
+          \"spans\": [{
+            \"traceId\": \"'$(openssl rand -hex 16)'\",
+            \"spanId\": \"'$(openssl rand -hex 8)'\",
+            \"name\": \"helm-smoke-test\",
+            \"kind\": 1,
+            \"startTimeUnixNano\": \"'$(($(date +%s) * 1000000000))'\",
+            \"endTimeUnixNano\": \"'$((($(date +%s) + 1) * 1000000000))'\",
+            \"status\": {\"code\": 0}
+          }]
+        }]
+      }]
+    }' && echo 'Trace sent successfully' || echo 'Failed to send trace'"
 
 echo "✅ Test span submitted. Check Tempo/Grafana Explore for 'helm-smoke-test'."

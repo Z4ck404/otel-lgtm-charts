@@ -21,12 +21,19 @@ lgtm-distributed:
         installOperator: false
       serviceMonitor:
         enabled: false
+    # Single replica configuration
     ingester:
       replicas: 1
+      zoneAwareReplication:
+        enabled: false
     querier:
       replicas: 1
     query_scheduler:
       replicas: 1
+    store_gateway:
+      replicas: 1
+      zoneAwareReplication:
+        enabled: false
   
   tempo:
     enabled: true
