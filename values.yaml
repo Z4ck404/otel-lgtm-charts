@@ -200,10 +200,10 @@ opentelemetry-kube-stack:
   collectors:
     # Gateway collector - receives from agents and forwards to LGTM
     gateway:
-      enabled: false
+      enabled: true
       mode: deployment
       suffix: gateway
-      replicas: 2
+      replicas: 1
       resources:
         limits:
           cpu: 500m
@@ -390,9 +390,9 @@ opentelemetry-kube-stack:
   gatewayExposure:
     # Optional dedicated Service (e.g. LoadBalancer / NodePort) that targets the gateway pods.
     service:
-      enabled: false
-      name: ""
-      type: LoadBalancer
+      enabled: true
+      name: "otel-gateway-external"
+      type: NodePort
       annotations: {}
       labels: {}
       selector: {}
@@ -405,10 +405,12 @@ opentelemetry-kube-stack:
           port: 4317
           targetPort: 4317
           protocol: TCP
+          nodePort: 30317
         - name: otlp-http
           port: 4318
           targetPort: 4318
           protocol: TCP
+          nodePort: 30318
 
     # Optional Ingress targeting the gateway Service for OTLP/HTTP (and optionally gRPC if supported).
     ingress:
