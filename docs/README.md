@@ -200,6 +200,52 @@ kubectl get svc -n observability | grep loki-memberlist   # should exist!
   open http://localhost:3000
   ```
 
+### 4.5 Accepting External OTLP Traffic
+
+By default the OTEL gateway Deployment exposes both OTLP/gRPC (4317) and OTLP/HTTP (4318) inside the cluster.  
+To ingest telemetry from outside the cluster:
+
+1. **Expose the gateway service.** `values.yaml` enables a dedicated `otel-gateway-external` Service:
+   ```yaml
+   opentelemetry-kube-stack:
+     gatewayExposure:
+       service:
+         enabled: true
+         name: otel-gateway-external
+         type: NodePort          # or change to LoadBalancer for cloud environments
+         ports:
+           - name: otlp-grpc
+             port: 4317
+             targetPort: 4317
+             nodePort: 30317     # optional when using NodePort
+           - name: otlp-http
+             port: 4318
+             targetPort: 4318
+             nodePort: 30318
+   ```
+
+   * On managed clouds, set `type: LoadBalancer` (and optionally `loadBalancerSourceRanges`) to obtain a public endpoint directly.
+   * When running on bare metal or KinD, the default NodePort can be reached via the node IP: `https://<node-ip>:30317/30318`.
+
+2. **Point your external OTLP client at the gateway.** For example (HTTP):
+   ```bash
+   export OTEL_EXPORTER_OTLP_ENDPOINT="http://YOUR_GATEWAY_HOST:4318"
+   export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+   ```
+   or for gRPC:
+   ```bash
+   export OTEL_EXPORTER_OTLP_ENDPOINT="http://YOUR_GATEWAY_HOST:4317"
+   export OTEL_EXPORTER_OTLP_PROTOCOL=grpc
+   ```
+
+3. **Verify ingestion.** The gateway forwards log data through the `otlphttp/loki` exporter to `http://<release>-lgtm-loki-distributor:3100/otlp`.  
+   Inspect the distributor logs to ensure events are received and the ring is healthy:
+   ```bash
+   kubectl logs -n observability deployment/otel-lgtm-loki-distributor -f
+   ```
+
+> **Important:** If you change the service name or release/namespace, update the `memberlist.join_members`, `tail_proxy_url`, and exporter endpoints so the components continue to resolve each other.
+
 * **Send sample telemetry**:
   ```bash
   ./scripts/send-test-data.sh
@@ -227,5 +273,4 @@ When upgrading:
 | OTEL collector drops metrics with `duplicate sample` errors        | Prometheus scrape interval conflicts                    | Check Prometheus receiver config; ensure `metric_relabel_configs` or adjust scrape intervals to avoid duplicates |
 
 ---
-
 
