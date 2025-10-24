@@ -1,6 +1,7 @@
 # OTEL-LGTM Stack
 
-A Helm chart deploying the complete LGTM observability stack (Loki, Grafana, Tempo, Mimir) with OpenTelemetry collectors for unified telemetry ingestion.
+A Helm chart deploying the complete LGTM observability stack (Loki, Grafana, Tempo, Mimir) with OpenTelemetry collectors for unified telemetry ingestion. A production ready version of [docker-otel-lgtm](https://github.com/grafana/docker-otel-lgtm) 
+
 
 ## Architecture
 
