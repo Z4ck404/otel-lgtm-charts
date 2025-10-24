@@ -1,4 +1,4 @@
-{{- $exposure := (index .Values "opentelemetry-kube-stack" "gatewayExposure" "service") | default dict -}}
+{{- $exposure := (index .Values.otel "gatewayExposure" "service") | default dict -}}
 {{- if and $exposure.enabled (.Values.otel.enabled) -}}
 apiVersion: v1
 kind: Service

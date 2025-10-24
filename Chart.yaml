@@ -12,12 +12,37 @@ maintainers:
   - name: Zakaria EL BAZI
     email: zakaria@elbazi.co
 dependencies:
-
-  - name: lgtm-distributed
-    version: "2.1.0"
+  # Grafana for visualization
+  - name: grafana
+    alias: grafana
+    condition: grafana.enabled
     repository: https://grafana.github.io/helm-charts
-    condition: lgtm.enabled
+    version: "^8.0.0"
+  
+  # Loki for logs - using distributed mode
+  - name: loki-distributed
+    alias: loki
+    condition: loki.enabled
+    repository: https://grafana.github.io/helm-charts
+    version: "^0.80.5"
+  
+  # Mimir for metrics - using distributed mode
+  - name: mimir-distributed
+    alias: mimir
+    condition: mimir.enabled
+    repository: https://grafana.github.io/helm-charts
+    version: "^5.8.0"
+  
+  # Tempo for traces - using distributed mode
+  - name: tempo-distributed
+    alias: tempo
+    condition: tempo.enabled
+    repository: https://grafana.github.io/helm-charts
+    version: "^1.48.0"
+  
+  # OpenTelemetry Kube Stack for OTLP collection
   - name: opentelemetry-kube-stack
-    version: "0.11.1"
-    repository: https://open-telemetry.github.io/opentelemetry-helm-charts
+    alias: otel
     condition: otel.enabled
+    repository: https://open-telemetry.github.io/opentelemetry-helm-charts
+    version: "^0.11.1"

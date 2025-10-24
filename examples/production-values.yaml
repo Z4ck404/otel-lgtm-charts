@@ -231,8 +231,10 @@ opentelemetry-kube-stack:
                 action: insert
         
         exporters:
-          loki:
-            endpoint: http://{{ .Release.Name }}-lgtm-distributed-loki-gateway/loki/api/v1/push
+          otlphttp/loki:
+            endpoint: http://{{ .Release.Name }}-loki-distributor:3100/otlp
+            headers:
+              X-Scope-OrgID: "anonymous"
             tls:
               insecure: true
             retry_on_failure:
@@ -240,10 +242,6 @@ opentelemetry-kube-stack:
               initial_interval: 5s
               max_interval: 30s
               max_elapsed_time: 300s
-            default_labels_enabled:
-              exporter: false
-              job: false
-              instance: false
           
           otlphttp/mimir:
             endpoint: http://{{ .Release.Name }}-lgtm-distributed-mimir-nginx/otlp
@@ -287,7 +285,7 @@ opentelemetry-kube-stack:
             logs:
               receivers: [otlp]
               processors: [memory_limiter, resourcedetection, resource, batch]
-              exporters: [loki]
+              exporters: [otlphttp/loki]
     
     daemon:
       enabled: true

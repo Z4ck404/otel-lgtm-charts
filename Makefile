@@ -40,11 +40,18 @@ upgrade: ## Upgrade the chart
 	helm upgrade $(RELEASE_NAME) . -n $(NAMESPACE) -f $(VALUES_FILE) --timeout 15m
 
 uninstall: ## Uninstall the chart
-	helm uninstall $(RELEASE_NAME) -n $(NAMESPACE)
+	helm uninstall $(RELEASE_NAME) -n $(NAMESPACE) || true
 	kubectl delete namespace $(NAMESPACE) --wait=false
 
-uninstall-all: uninstall ## Uninstall everything including cert-manager
-	helm uninstall cert-manager -n cert-manager
+cleanup: ## Clean up leftover OTEL resources
+	@echo "Cleaning up leftover OpenTelemetry resources..."
+	kubectl delete opentelemetrycollector -n $(NAMESPACE) --all --force --grace-period=0 2>/dev/null || true
+	kubectl delete clusterrolebinding otel --ignore-not-found=true
+	kubectl delete clusterrole otel --ignore-not-found=true
+	@echo "Cleanup complete!"
+
+uninstall-all: uninstall cleanup ## Uninstall everything including cert-manager and cleanup
+	helm uninstall cert-manager -n cert-manager || true
 	kubectl delete namespace cert-manager --wait=false
 
 status: ## Show deployment status
@@ -53,7 +60,7 @@ status: ## Show deployment status
 	@kubectl get pods -n $(NAMESPACE)
 
 grafana: ## Port forward to Grafana (admin/admin)
-	kubectl port-forward -n $(NAMESPACE) svc/$(RELEASE_NAME)-lgtm-distributed-grafana 3000:80
+	kubectl port-forward -n $(NAMESPACE) svc/$(RELEASE_NAME)-grafana 3000:80
 
 lint: ## Lint the chart
 	helm lint .

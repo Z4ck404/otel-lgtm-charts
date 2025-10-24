@@ -23,28 +23,26 @@ data:
     │                      INSTALLED COMPONENTS                                 │
     └─────────────────────────────────────────────────────────────────────────┘
     
-    {{- if .Values.lgtm.enabled }}
     ✓ LGTM Stack
-      {{- if index .Values "lgtm-distributed" "grafana" "enabled" }}
+      {{- if .Values.grafana.enabled }}
       - Grafana: Enabled
       {{- end }}
-      {{- if index .Values "lgtm-distributed" "loki" "enabled" }}
+      {{- if .Values.loki.enabled }}
       - Loki: Enabled (Logs)
       {{- end }}
-      {{- if index .Values "lgtm-distributed" "mimir" "enabled" }}
+      {{- if .Values.mimir.enabled }}
       - Mimir: Enabled (Metrics)
       {{- end }}
-      {{- if index .Values "lgtm-distributed" "tempo" "enabled" }}
+      {{- if .Values.tempo.enabled }}
       - Tempo: Enabled (Traces)
       {{- end }}
-    {{- end }}
     
     {{- if .Values.otel.enabled }}
     ✓ OpenTelemetry
-      {{- if index .Values "opentelemetry-kube-stack" "collectors" "gateway" "enabled" }}
+      {{- if index .Values.otel "collectors" "gateway" "enabled" }}
       - Gateway Collector: Enabled
       {{- end }}
-      {{- if index .Values "opentelemetry-kube-stack" "collectors" "daemon" "enabled" }}
+      {{- if index .Values.otel "collectors" "daemon" "enabled" }}
       - Daemon Collector: Enabled (DaemonSet)
       {{- end }}
     {{- end }}
@@ -53,10 +51,10 @@ data:
     │                      ACCESSING GRAFANA                                    │
     └─────────────────────────────────────────────────────────────────────────┘
     
-    {{- if index .Values "lgtm-distributed" "grafana" "enabled" }}
+    {{- if .Values.grafana.enabled }}
     1. Get the Grafana URL by running:
     
-       kubectl port-forward -n {{ .Release.Namespace }} svc/{{ .Release.Name }}-lgtm-distributed-grafana 3000:80
+       kubectl port-forward -n {{ .Release.Namespace }} svc/{{ .Release.Name }}-grafana 3000:80
     
     2. Open your browser to: http://localhost:3000
     
@@ -74,7 +72,7 @@ data:
     │                  OPENTELEMETRY GATEWAY ENDPOINTS                          │
     └─────────────────────────────────────────────────────────────────────────┘
     
-    {{- if index .Values "opentelemetry-kube-stack" "collectors" "gateway" "enabled" }}
+    {{- if index .Values.otel "collectors" "gateway" "enabled" }}
     The OpenTelemetry Gateway is ready to receive telemetry data:
     
     OTLP/gRPC Endpoint:

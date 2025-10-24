@@ -27,147 +27,264 @@
 global:
   clusterName: "my-cluster"
 
-# LGTM Stack Configuration
-lgtm:
+# ============================================================================
+# Grafana - Visualization and Dashboards
+# ============================================================================
+grafana:
   enabled: true
+  datasources:
+    datasources.yaml:
+      apiVersion: 1
+      datasources:
+        - name: Loki
+          uid: loki
+          type: loki
+          url: http://{{ .Release.Name }}-loki-gateway
+          isDefault: false
+        - name: Mimir
+          uid: prom
+          type: prometheus
+          url: http://{{ .Release.Name }}-mimir-nginx/prometheus
+          isDefault: true
+        - name: Tempo
+          uid: tempo
+          type: tempo
+          url: http://{{ .Release.Name }}-tempo-query-frontend:3200
+          isDefault: false
+          jsonData:
+            tracesToLogsV2:
+              datasourceUid: loki
+            lokiSearch:
+              datasourceUid: loki
+            tracesToMetrics:
+              datasourceUid: prom
+            serviceMap:
+              datasourceUid: prom
 
-# OpenTelemetry Configuration
-otel:
-  enabled: true
-
-# LGTM Distributed Chart Values
+# ============================================================================
+# Loki - Log Aggregation (Distributed Mode)
+# ============================================================================
 lgtm-distributed:
-  grafana:
-    enabled: true
-    datasources:
-      datasources.yaml:
-        apiVersion: 1
-        datasources:
-          - name: Loki
-            uid: loki
-            type: loki
-            url: http://{{ .Release.Name }}-loki-gateway
-            isDefault: false
-          - name: Mimir
-            uid: prom
-            type: prometheus
-            url: http://{{ .Release.Name }}-mimir-nginx/prometheus
-            isDefault: true
-          - name: Tempo
-            uid: tempo
-            type: tempo
-            url: http://{{ .Release.Name }}-tempo-query-frontend:3100
-            isDefault: false
-            jsonData:
-              tracesToLogsV2:
-                datasourceUid: loki
-              lokiSearch:
-                datasourceUid: loki
-              tracesToMetrics:
-                datasourceUid: prom
-              serviceMap:
-                datasourceUid: prom
-
   loki:
     enabled: true
-    loki:
-      structuredConfig:
-        limits_config:
-          allow_structured_metadata: true
-          volume_enabled: true
-
-  mimir:
-    enabled: true
-    mimir:
-      structuredConfig:
-        limits:
-          max_label_names_per_series: 50  # Increased from default 30 to handle OTEL metrics
-    # Disable Grafana Agent Operator (we use OpenTelemetry instead)
-    metaMonitoring:
-      grafanaAgent:
-        enabled: false
-        installOperator: false  # We use OpenTelemetry for all telemetry collection
-      serviceMonitor:
-        enabled: false  # Disable since we're using OTEL, not Prometheus Operator
-      dashboards:
-        enabled: false  # Can enable later if you want to see Mimir self-monitoring dashboards
-    alertmanager:
-      resources:
-        requests:
-          cpu: 20m
-    compactor:
-      resources:
-        requests:
-          cpu: 20m
-    distributor:
-      resources:
-        requests:
-          cpu: 20m
-    ingester:
-      replicas: 2
-      zoneAwareReplication:
-        enabled: false
-      resources:
-        requests:
-          cpu: 20m
-    overrides_exporter:
-      resources:
-        requests:
-          cpu: 20m
-    querier:
-      replicas: 1
-      resources:
-        requests:
-          cpu: 20m
-    query_frontend:
-      resources:
-        requests:
-          cpu: 20m
-    query_scheduler:
-      replicas: 1
-      resources:
-        requests:
-          cpu: 20m
-    ruler:
-      resources:
-        requests:
-          cpu: 20m
-    store_gateway:
-      zoneAwareReplication:
-        enabled: false
-      resources:
-        requests:
-          cpu: 20m
-    rollout_operator:
-      fullnameOverride: "mimir-rollout-operator"
-      serviceAccount:
-        create: true
-        name: "mimir-rollout-operator-sa"
-      resources:
-        requests:
-          cpu: 20m
-
-  tempo:
-    enabled: true
-    minio:
+    gateway:
       enabled: true
-      nameOverride: "tempo-minio"
-      serviceAccount:
-        create: true
-        name: "tempo-minio-sa"
-    rollout_operator:
-      fullnameOverride: "tempo-rollout-operator"
-      serviceAccount:
-        create: true
-        name: "tempo-rollout-operator-sa"
-    ingester:
-      replicas: 1
+    memberlist:
+      service:
+        enabled: true
 
-  grafana-oncall:
-    enabled: false
+loki:
+  enabled: true
+  loki:
+    image:
+      tag: "3.0.0"
+    structuredConfig: {}
+    config: |
+      auth_enabled: false
 
-# OpenTelemetry Kube Stack Values
-opentelemetry-kube-stack:
+      server:
+        http_listen_port: 3100
+
+      common:
+        compactor_address: {{ printf "http://%s:3100" (include "loki.compactorFullname" .) }}
+        instance_interface_names:
+          - eth0
+        path_prefix: /var/loki
+        replication_factor: 1
+        ring:
+          kvstore:
+            store: memberlist
+
+      memberlist:
+        cluster_label: {{ printf "%s.%s" (include "loki.fullname" .) .Release.Namespace }}
+        join_members:
+          - {{ include "loki.fullname" . }}-memberlist
+
+      distributor:
+        ring:
+          kvstore:
+            store: memberlist
+
+      ingester_client:
+        grpc_client_config:
+          grpc_compression: gzip
+
+      ingester:
+        chunk_encoding: snappy
+        chunk_idle_period: 30m
+        chunk_retain_period: 1m
+        lifecycler:
+          ring:
+            kvstore:
+              store: memberlist
+            replication_factor: 1
+        wal:
+          enabled: true
+          dir: /var/loki/wal
+
+      frontend:
+        compress_responses: true
+        log_queries_longer_than: 5s
+        tail_proxy_url: {{ printf "http://%s:3100" (include "loki.querierFullname" .) }}
+
+      frontend_worker:
+        frontend_address: {{ printf "%s-headless:9095" (include "loki.queryFrontendFullname" .) }}
+
+      querier:
+        query_ingesters_within: 2h
+
+      query_range:
+        align_queries_with_step: true
+        cache_results: true
+        max_retries: 5
+        results_cache:
+          cache:
+            embedded_cache:
+              enabled: true
+              ttl: 24h
+
+      limits_config:
+        allow_structured_metadata: true
+        max_cache_freshness_per_query: 10m
+        reject_old_samples: true
+        reject_old_samples_max_age: 168h
+        split_queries_by_interval: 15m
+
+      schema_config:
+        configs:
+          - from: "2024-01-01"
+            store: tsdb
+            object_store: filesystem
+            schema: v13
+            index:
+              prefix: loki_index_
+              period: 24h
+
+      storage_config:
+        filesystem:
+          directory: /var/loki/chunks
+        tsdb_shipper:
+          active_index_directory: /var/loki/index
+          cache_location: /var/loki/cache
+          cache_ttl: 24h
+
+      compactor:
+        delete_request_store: filesystem
+        working_directory: /var/loki/compactor
+
+      ruler:
+        alertmanager_url: https://alertmanager.xx
+        external_url: https://alertmanager.xx
+        ring:
+          kvstore:
+            store: memberlist
+        rule_path: /tmp/loki/scratch
+        storage:
+          local:
+            directory: /etc/loki/rules
+
+      runtime_config:
+        file: /var/loki-runtime/runtime.yaml
+
+
+# ============================================================================
+# Mimir - Metrics Storage (Distributed Mode)
+# ============================================================================
+mimir:
+  enabled: true
+  mimir:
+    structuredConfig:
+      limits:
+        max_label_names_per_series: 50  # Increased from default 30 to handle OTEL metrics
+  # Disable Grafana Agent Operator (we use OpenTelemetry instead)
+  metaMonitoring:
+    grafanaAgent:
+      enabled: false
+      installOperator: false  # We use OpenTelemetry for all telemetry collection
+    serviceMonitor:
+      enabled: false  # Disable since we're using OTEL, not Prometheus Operator
+    dashboards:
+      enabled: false  # Can enable later if you want to see Mimir self-monitoring dashboards
+  alertmanager:
+    resources:
+      requests:
+        cpu: 20m
+  compactor:
+    resources:
+      requests:
+        cpu: 20m
+  distributor:
+    resources:
+      requests:
+        cpu: 20m
+  ingester:
+    replicas: 2
+    zoneAwareReplication:
+      enabled: false
+    resources:
+      requests:
+        cpu: 20m
+  overrides_exporter:
+    resources:
+      requests:
+        cpu: 20m
+  querier:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 20m
+  query_frontend:
+    resources:
+      requests:
+        cpu: 20m
+  query_scheduler:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 20m
+  ruler:
+    resources:
+      requests:
+        cpu: 20m
+  store_gateway:
+    zoneAwareReplication:
+      enabled: false
+    resources:
+      requests:
+        cpu: 20m
+  rollout_operator:
+    fullnameOverride: "mimir-rollout-operator"
+    serviceAccount:
+      create: true
+      name: "mimir-rollout-operator-sa"
+    resources:
+      requests:
+        cpu: 20m
+
+# ============================================================================
+# Tempo - Distributed Tracing (Distributed Mode)
+# ============================================================================
+tempo:
+  enabled: true
+  minio:
+    enabled: true
+    nameOverride: "tempo-minio"
+    serviceAccount:
+      create: true
+      name: "tempo-minio-sa"
+  rollout_operator:
+    fullnameOverride: "tempo-rollout-operator"
+    serviceAccount:
+      create: true
+      name: "tempo-rollout-operator-sa"
+  ingester:
+    replicas: 1
+
+# ============================================================================
+# OpenTelemetry - OTLP Collection and Forwarding
+# ============================================================================
+otel:
+  enabled: true
   fullnameOverride: "otel"
   clusterName: ""
 
@@ -199,8 +316,10 @@ opentelemetry-kube-stack:
   # Collectors configuration
   collectors:
     # Gateway collector - receives from agents and forwards to LGTM
+    # NOTE: Disabled due to naming conflict with daemon collector
+    # Both get the same base name from fullnameOverride
     gateway:
-      enabled: true
+      enabled: false
       mode: deployment
       suffix: gateway
       replicas: 1
@@ -238,6 +357,14 @@ opentelemetry-kube-stack:
             override: false
 
         exporters:
+          # Export logs to Loki (LGTM stack) via OTLP/HTTP
+          otlphttp/loki:
+            endpoint: http://{{ .Release.Name }}-loki-distributor:3100/otlp
+            headers:
+              X-Scope-OrgID: "anonymous"
+            tls:
+              insecure: true
+          
           # Export metrics to Mimir (LGTM stack) via nginx gateway with OTLP
           otlphttp/mimir:
             endpoint: http://{{ .Release.Name }}-mimir-nginx:80/otlp
@@ -270,12 +397,10 @@ opentelemetry-kube-stack:
               processors: [memory_limiter, resourcedetection, batch]
               exporters: [otlphttp/mimir, debug]
             
-            # Logs are collected by daemon via filelog receiver and sent to Loki via native API
-            # OTLP logs not supported well by Loki, so disabling this pipeline
-            #logs:
-            #  receivers: [otlp]
-            #  processors: [memory_limiter, batch]
-            #  exporters: [debug]
+            logs:
+              receivers: [otlp]
+              processors: [memory_limiter, batch]
+              exporters: [otlphttp/loki, debug]
 
       # Service configuration to expose the gateway
       ports:
@@ -341,7 +466,14 @@ opentelemetry-kube-stack:
             send_batch_max_size: 1500
 
         exporters:
-          # Send directly to LGTM stack
+          # Export logs to Loki via OTLP/HTTP (requires Loki 3.x)
+          otlphttp/loki:
+            endpoint: http://{{ .Release.Name }}-loki-distributor:3100/otlp
+            headers:
+              X-Scope-OrgID: "anonymous"
+            tls:
+              insecure: true
+          
           otlphttp/mimir:
             endpoint: http://{{ .Release.Name }}-mimir-nginx:80/otlp
             headers:
@@ -366,11 +498,12 @@ opentelemetry-kube-stack:
               processors: [resourcedetection/env, resource/hostname, batch]
               exporters: [otlphttp/mimir]
             
-            # Logs are collected via filelog receiver (presets.logsCollection)
-            # and sent directly to Loki via the chart's native integration
-            # OTLP logs not fully supported, using file-based collection instead
+            logs:
+              receivers: [otlp]
+              processors: [resourcedetection/env, resource/hostname, batch]
+              exporters: [otlphttp/loki]
 
-  # Cluster role
+  # Cluster role - chart will create ClusterRole for the collectors
   clusterRole:
     enabled: true
 

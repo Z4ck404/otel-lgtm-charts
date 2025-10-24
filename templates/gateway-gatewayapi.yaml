@@ -1,4 +1,4 @@
-{{- $gwapi := (index .Values "opentelemetry-kube-stack" "gatewayExposure" "gatewayAPI") | default dict -}}
+{{- $gwapi := (index .Values.otel "gatewayExposure" "gatewayAPI") | default dict -}}
 {{- if and $gwapi.enabled (.Values.otel.enabled) -}}
 {{- $serviceName := default (include "otel-lgtm-stack.gatewayCollectorServiceName" .) $gwapi.serviceName -}}
 {{- $parentRefs := (default list $gwapi.parentRefs) -}}
