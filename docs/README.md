@@ -244,6 +244,16 @@ To ingest telemetry from outside the cluster:
    kubectl logs -n observability deployment/otel-lgtm-loki-distributor -f
    ```
 
+4. **Send a quick test log.** The repository includes a helper script that emits a single OTLP log to the gateway:
+   ```bash
+   # For a public endpoint
+   scripts/send-otlp-log.sh --endpoint logs.example.com:4318 --message "hello from the outside"
+
+    # Or let the script discover the NodePort / LoadBalancer address via kubectl
+   scripts/send-otlp-log.sh --namespace observability --release otel-lgtm
+   ```
+   The log should appear in Grafana’s *Explore* view (Loki data source) within a few seconds. If you see repeated `empty ring` responses, revisit the memberlist configuration as described in the troubleshooting table.
+
 > **Important:** If you change the service name or release/namespace, update the `memberlist.join_members`, `tail_proxy_url`, and exporter endpoints so the components continue to resolve each other.
 
 * **Send sample telemetry**:
@@ -273,4 +283,3 @@ When upgrading:
 | OTEL collector drops metrics with `duplicate sample` errors        | Prometheus scrape interval conflicts                    | Check Prometheus receiver config; ensure `metric_relabel_configs` or adjust scrape intervals to avoid duplicates |
 
 ---
-
