@@ -212,7 +212,6 @@ make clean                  # Clean generated files
 
 - 📖 [Deploying an OpenTelemetry-native LGTM Stack on Kubernetes](https://awsmorocco.com/deploying-an-opentelemetry-native-lgtm-stack-on-kubernetes-6ed210e88d14) - Detailed implementation guide
 - 🐳 [docker-otel-lgtm](https://github.com/grafana/docker-otel-lgtm) - Docker Compose version
-- 📊 [Grafana LGTM Stack](https://grafana.com/blog/2024/03/13/an-opentelemetry-backend-in-a-docker-image-introducing-grafana-alloy-otlp-and-the-grafana-lgtm-stack/) - Official announcement
 
 ## License
 
