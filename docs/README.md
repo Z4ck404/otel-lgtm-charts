@@ -178,7 +178,7 @@ make install-minimal
 By default:
 * Namespace: `observability`
 * Release name: `otel-lgtm`
-* Grafana default credentials: `admin/admin` (override these for production)
+* Retrieve the Grafana admin password with `kubectl -n observability get secret otel-lgtm-grafana -o jsonpath='{.data.admin-password}' | base64 -d && echo`
 
 Validate the deployment:
 ```bash

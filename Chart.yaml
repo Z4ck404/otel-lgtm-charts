@@ -16,8 +16,8 @@ dependencies:
   - name: grafana
     alias: grafana
     condition: grafana.enabled
-    repository: https://grafana.github.io/helm-charts
-    version: "^8.0.0"
+    repository: https://grafana-community.github.io/helm-charts
+    version: "15.5.3"
   
   # Loki for logs - using distributed mode
   - name: loki-distributed

@@ -1,0 +1,46 @@
+name: Helm integration
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.18.4
+      - name: Build locked dependencies and validate examples
+        run: |
+          make deps
+          git diff --exit-code -- Chart.lock
+          helm lint .
+          for values in values-dev.yaml examples/*.yaml; do
+            helm template otel-lgtm . -f "$values" >/dev/null
+          done
+      - uses: helm/kind-action@v1.12.0
+        with:
+          version: v0.29.0
+          node_image: kindest/node:v1.33.1
+          cluster_name: lgtm
+      - name: Install cert-manager and the full stack
+        run: |
+          helm install cert-manager jetstack/cert-manager --version v1.17.2 \
+            -n cert-manager --create-namespace --set crds.enabled=true --wait --timeout 5m
+          helm install otel-lgtm . -n observability --create-namespace --timeout 12m
+      - name: Verify workloads and service health
+        run: bash scripts/check-kind.sh
+      - name: Diagnose failed install
+        if: failure()
+        run: |
+          kubectl get pods,pvc -A -o wide
+          kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp

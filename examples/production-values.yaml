@@ -1,5 +1,5 @@
 # Example: Production Configuration
-# This values file provides production-ready settings with HA and proper resource allocation
+# Grafana uses SQLite on a single volume. Configure shared PostgreSQL or MySQL before scaling out.
 
 global:
   clusterName: "production-cluster"
@@ -10,29 +10,31 @@ lgtm:
 otel:
   enabled: true
 
-lgtm-distributed:
-  grafana:
+grafana:
+  enabled: true
+  replicas: 1
+  deploymentStrategy:
+    type: Recreate
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 200m
+      memory: 256Mi
+  persistence:
     enabled: true
-    replicas: 2
-    resources:
-      limits:
-        cpu: 500m
-        memory: 512Mi
-      requests:
-        cpu: 200m
-        memory: 256Mi
-    persistence:
-      enabled: true
-      size: 10Gi
-    ingress:
-      enabled: true
-      hosts:
-        - grafana.example.com
-      tls:
-        - secretName: grafana-tls
-          hosts:
-            - grafana.example.com
-  
+    size: 10Gi
+  ingress:
+    enabled: true
+    hosts:
+      - grafana.example.com
+    tls:
+      - secretName: grafana-tls
+        hosts:
+          - grafana.example.com
+
+lgtm-distributed:
   loki:
     enabled: true
     ingester:

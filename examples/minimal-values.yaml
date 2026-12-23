@@ -8,10 +8,10 @@ otel:
   enabled: true
 
 # Reduce resource requirements for testing
+grafana:
+  enabled: true
+
 lgtm-distributed:
-  grafana:
-    enabled: true
-  
   mimir:
     enabled: true
     # Disable Grafana Agent Operator (we use OpenTelemetry)

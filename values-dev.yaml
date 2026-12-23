@@ -12,20 +12,19 @@ otel:
   enabled: true
 
 # Minimal LGTM configuration for development
-lgtm-distributed:
-  grafana:
-    enabled: true
-    adminPassword: "admin"  # Change in production!
-    persistence:
-      enabled: false  # Enable for persistent storage
-    resources:
-      requests:
-        cpu: 100m
-        memory: 128Mi
-      limits:
-        cpu: 200m
-        memory: 256Mi
+grafana:
+  enabled: true
+  persistence:
+    enabled: false  # Enable for persistent storage
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
 
+lgtm-distributed:
   loki:
     enabled: true
     loki:
