@@ -5,7 +5,7 @@ A Helm chart deploying the complete LGTM observability stack (Loki, Grafana, Tem
 📖 **Read the detailed guide**: [Deploying an OpenTelemetry-native LGTM Stack on Kubernetes](https://awsmorocco.com/deploying-an-opentelemetry-native-lgtm-stack-on-kubernetes-6ed210e88d14)
 
 > [!WARNING]
-> Three of the Grafana charts this stack depends on (`grafana`, `loki-distributed`, `tempo-distributed`) are **deprecated** in `grafana/helm-charts`. See [Upstream Chart Status](#upstream-chart-status) for details and maintained replacements.
+> Two of the Grafana charts this stack depends on (`loki-distributed`, `tempo-distributed`) are **deprecated** in `grafana/helm-charts`. Grafana itself now comes from the maintained `grafana-community` chart repository. See [Upstream Chart Status](#upstream-chart-status) for details and maintained replacements.
 
 ## Architecture
 
@@ -37,7 +37,7 @@ Applications (OTLP) → OTEL Gateway → LGTM Stack
 
 ## Prerequisites
 
-- Kubernetes 1.24+
+- Kubernetes 1.25+ (required by the `grafana-community/grafana` chart)
 - Helm 3.8+
 - cert-manager (for OpenTelemetry Operator webhooks)
 
@@ -77,6 +77,7 @@ make install-minimal
 
 ```bash
 helm repo add grafana https://grafana.github.io/helm-charts
+helm repo add grafana-community https://grafana-community.github.io/helm-charts
 helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts
 helm repo update
 
@@ -219,7 +220,7 @@ In late 2025, Grafana Labs moved the community-maintained charts out of [grafana
 
 | Component | Locked in `Chart.lock` (app version) | Upstream status | Maintained replacement (latest) |
 |-----------|--------------------------------------|-----------------|---------------------------------|
-| Grafana | `grafana/grafana` 8.15.0 (11.6.1) | **Deprecated**: moved to `grafana-community`; updates are published there since January 30, 2026 | `grafana-community/grafana` 14.0.1 (13.2.4) |
+| Grafana | `grafana-community/grafana` 15.5.3 (13.4.1) | **Maintained** in `grafana-community` (moved from the deprecated `grafana/grafana` chart; migrated December 23, 2026) | `grafana-community/grafana` 15.5.3 (13.4.1) |
 | Loki | `grafana/loki-distributed` 0.80.5 (chart targets 2.9.13, image overridden to 3.0.0) | **Deprecated**: no longer receives updates or support | `grafana-community/loki` 19.2.0 (3.7.9) with `deploymentMode: Distributed`. The `grafana/loki` chart has been GEL-only since March 16, 2026 ([grafana/loki#20705](https://github.com/grafana/loki/issues/20705)) |
 | Tempo | `grafana/tempo-distributed` 1.48.1 (2.8.2) | **Deprecated**: moved to `grafana-community`; updates are published there since January 30, 2026 | `grafana-community/tempo-distributed` 3.16.0 (3.1.1) |
 | Mimir | `grafana/mimir-distributed` 5.8.0 (2.17.0) | Maintained by Grafana Labs (source in [grafana/mimir](https://github.com/grafana/mimir/tree/main/operations/helm/charts/mimir-distributed)) | `grafana/mimir-distributed` 6.2.1 (3.2.1) |
@@ -243,11 +244,11 @@ done
 
 Switching to the maintained charts requires migration work, not just a version bump:
 
-- **Repository**: add `helm repo add grafana-community https://grafana-community.github.io/helm-charts` (or use `oci://ghcr.io/grafana-community/helm-charts`), then point the `grafana`, `loki` and `tempo-distributed` dependencies at it.
+- **Repository**: add `helm repo add grafana-community https://grafana-community.github.io/helm-charts` (or use `oci://ghcr.io/grafana-community/helm-charts`), then point the remaining `loki` and `tempo-distributed` dependencies at it (`grafana` already points there).
 - **Loki**: replace `loki-distributed` with the `loki` chart in `Distributed` mode. That mode requires object storage, so the current `filesystem` configuration cannot be carried over. Follow [Migrate from `loki-distributed`](https://grafana.com/docs/loki/latest/setup/migrate/migrate-from-distributed/) to avoid losing data.
 - **Tempo 3.x**: ingesters are replaced by a Kafka-backed write path (live-store and block-builder), and chart 3.0.0 removed the bundled MinIO subchart. See the chart's [UPGRADE.md](https://github.com/grafana-community/helm-charts/blob/main/charts/tempo-distributed/UPGRADE.md).
 - **Mimir 6.x**: ingest storage (Kafka) is the default architecture. The `nginx` section was removed in favor of `gateway`, so the `<release>-mimir-nginx` URLs used by the Grafana data source and the OTel exporters change. Kubernetes 1.32+ is required. See the [CHANGELOG](https://github.com/grafana/mimir/blob/main/operations/helm/charts/mimir-distributed/CHANGELOG.md).
-- **Grafana**: the community chart continues the `grafana/grafana` chart in a new repository. Review its changelog for breaking changes between 8.x and the current major version.
+- **Grafana**: migrated to `grafana-community/grafana` 15.5.3 (Grafana 13.4.1) on December 23, 2026. The community chart continues the `grafana/grafana` chart in a new repository; the values this chart sets (`datasources`, and `adminPassword`/`persistence`/`resources`/`replicas`/`ingress` in the examples) are unchanged. Note the default image is now the `-distroless` variant and Kubernetes 1.25+ is required.
 
 ## References
 
