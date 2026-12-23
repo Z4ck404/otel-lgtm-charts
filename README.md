@@ -78,7 +78,7 @@ For example, `make install RELEASE_NAME=demo NAMESPACE=telemetry VALUES_FILE=val
 | [seaweedfs/seaweedfs](https://github.com/seaweedfs/seaweedfs/tree/master/k8s/charts/seaweedfs) | 4.59.0 | 4.59 | Local S3 storage for metrics, rules and alerts |
 | [open-telemetry/opentelemetry-collector](https://github.com/open-telemetry/opentelemetry-helm-charts/tree/main/charts/opentelemetry-collector) | 0.185.0 | 0.167.0 | Kubernetes Collector DaemonSet |
 
-Run `make deps` to build from [Chart.lock](Chart.lock) and `make lint` to validate all profiles. [CI](.github/workflows/kind.yaml) installs the chart on kind, checks Grafana and telemetry readback, upgrades the release and repeats the checks. See [operations and migration](docs/README.md) for sizing, troubleshooting and backup requirements.
+Run `make deps` to build from [Chart.lock](Chart.lock) and `make lint` to validate all profiles. [CI](.github/workflows/kind.yaml) installs the chart on kind, checks Grafana and telemetry readback, upgrades the release and repeats the checks. On same-repository pull requests, a separate job updates one review comment with the tested commit, results, metrics counts, trace IDs and a link to the logs. Forks keep read-only checks. See [operations and migration](docs/README.md) for sizing, troubleshooting and backup requirements.
 
 ## Background
 

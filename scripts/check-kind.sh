@@ -59,12 +59,16 @@ echo
 logs=$(jq -rn --arg q "{service_name=\"stack-smoke\"} |= \"$id\"" '$q|@uri')
 metrics=$(jq -rn --arg q 'count(container_cpu_time{k8s_pod_name!="",k8s_container_name!=""})' '$q|@uri')
 for attempt in {1..30}; do
-  if kubectl get --raw "$mimir/query?query=$metrics" |
-       jq -e '(.data.result[0].value[1] // "0" | tonumber) > 1' >/dev/null &&
+  if series=$(kubectl get --raw "$mimir/query?query=$metrics" |
+       jq -er '(.data.result[0].value[1] // "0") | tonumber | select(. > 1)') &&
      kubectl get --raw "$loki/loki/api/v1/query_range?query=$logs" |
        jq -e '.data.result | length > 0' >/dev/null &&
      kubectl get --raw "$tempo/api/traces/$id" | jq -e '.. | objects | select(.name == "smoke")' >/dev/null; then
     echo "Verified container metrics, log and trace ($id)."
+    echo "Mimir returned $series container CPU series."
+    if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+      printf 'marker=%s\nseries=%s\n' "$id" "$series" >> "$GITHUB_OUTPUT"
+    fi
     exit 0
   fi
   echo "Waiting for telemetry ($attempt/30)"
