@@ -52,7 +52,8 @@ make install
 
 # 3. Access Grafana
 make grafana
-# Open http://localhost:3000 (admin/admin)
+# In another terminal, retrieve the password for admin at http://localhost:3000
+kubectl -n observability get secret otel-lgtm-grafana -o jsonpath='{.data.admin-password}' | base64 -d && echo
 ```
 
 ## Installation
@@ -80,6 +81,7 @@ helm repo add grafana https://grafana.github.io/helm-charts
 helm repo add grafana-community https://grafana-community.github.io/helm-charts
 helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts
 helm repo update
+helm dependency build --skip-refresh
 
 helm install otel-lgtm . -n observability --create-namespace
 ```
@@ -154,7 +156,8 @@ The repository includes test scripts for external OTLP ingestion:
 
 ```bash
 make grafana
-# Open http://localhost:3000 (admin/admin)
+# In another terminal, retrieve the password for admin at http://localhost:3000
+kubectl -n observability get secret otel-lgtm-grafana -o jsonpath='{.data.admin-password}' | base64 -d && echo
 ```
 
 ### Check Status
@@ -248,7 +251,7 @@ Switching to the maintained charts requires migration work, not just a version b
 - **Loki**: replace `loki-distributed` with the `loki` chart in `Distributed` mode. That mode requires object storage, so the current `filesystem` configuration cannot be carried over. Follow [Migrate from `loki-distributed`](https://grafana.com/docs/loki/latest/setup/migrate/migrate-from-distributed/) to avoid losing data.
 - **Tempo 3.x**: ingesters are replaced by a Kafka-backed write path (live-store and block-builder), and chart 3.0.0 removed the bundled MinIO subchart. See the chart's [UPGRADE.md](https://github.com/grafana-community/helm-charts/blob/main/charts/tempo-distributed/UPGRADE.md).
 - **Mimir 6.x**: ingest storage (Kafka) is the default architecture. The `nginx` section was removed in favor of `gateway`, so the `<release>-mimir-nginx` URLs used by the Grafana data source and the OTel exporters change. Kubernetes 1.32+ is required. See the [CHANGELOG](https://github.com/grafana/mimir/blob/main/operations/helm/charts/mimir-distributed/CHANGELOG.md).
-- **Grafana**: migrated to `grafana-community/grafana` 15.5.3 (Grafana 13.4.1) on December 23, 2026. The community chart continues the `grafana/grafana` chart in a new repository; the values this chart sets (`datasources`, and `adminPassword`/`persistence`/`resources`/`replicas`/`ingress` in the examples) are unchanged. Note the default image is now the `-distroless` variant and Kubernetes 1.25+ is required.
+- **Grafana**: migrated to `grafana-community/grafana` 15.5.3 (Grafana 13.4.1) on December 23, 2026. The community chart continues the `grafana/grafana` chart in a new repository; move any `lgtm-distributed.grafana` overrides to top-level `grafana` to apply them. The production example enables ingress and a 10Gi volume with one SQLite replica and Recreate upgrades, which incur downtime. Configure shared PostgreSQL or MySQL and revisit storage before scaling out. Note the default image is now the `-distroless` variant and Kubernetes 1.25+ is required.
 
 ## References
 

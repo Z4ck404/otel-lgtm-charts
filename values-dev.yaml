@@ -14,7 +14,6 @@ otel:
 # Minimal LGTM configuration for development
 grafana:
   enabled: true
-  adminPassword: "admin"  # Change in production!
   persistence:
     enabled: false  # Enable for persistent storage
   resources:

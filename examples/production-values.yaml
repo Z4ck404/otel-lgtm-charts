@@ -1,5 +1,5 @@
 # Example: Production Configuration
-# This values file provides production-ready settings with HA and proper resource allocation
+# Grafana uses SQLite on a single volume. Configure shared PostgreSQL or MySQL before scaling out.
 
 global:
   clusterName: "production-cluster"
@@ -12,7 +12,9 @@ otel:
 
 grafana:
   enabled: true
-  replicas: 2
+  replicas: 1
+  deploymentStrategy:
+    type: Recreate
   resources:
     limits:
       cpu: 500m
