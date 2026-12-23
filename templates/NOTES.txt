@@ -58,9 +58,8 @@ data:
     
     2. Open your browser to: http://localhost:3000
     
-    3. Login with default credentials:
-       Username: admin
-       Password: admin (you will be prompted to change it)
+    3. For the default setup, sign in as admin with the generated password:
+       kubectl -n {{ .Release.Namespace }} get secret {{ include "grafana.fullname" .Subcharts.grafana }} -o jsonpath='{.data.admin-password}' | base64 -d && echo
     
     4. Explore your data:
        - Logs: Navigate to Explore > Select "Loki"

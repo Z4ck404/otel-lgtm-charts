@@ -88,6 +88,14 @@ helm install otel-lgtm . -n observability --create-namespace
 
 ## Configuration
 
+### Storage and upgrades
+
+The bundled Mimir and Tempo object stores use digest-pinned `pgsty/minio` and `pgsty/mc` community images because anonymous pulls of the original Quay images failed. Tempo no longer creates the optional MinIO console user. The chart still provisions the trace bucket. Before upgrading an existing deployment, back up your volumes and test against a copy. The kind workflow tests fresh installs only. To select your own images, set `image` and `mcImage` under both `mimir.minio` and `tempo.minio`.
+
+### Integration test
+
+On pull requests and pushes to main, GitHub Actions creates a single-node kind cluster, installs cert-manager and the locked stack, waits for all workloads including the OpenTelemetry collector, and checks Grafana, Loki, Mimir and Tempo over HTTP. To repeat the checks on an installed test release named `otel-lgtm` in `observability`, run `bash scripts/check-kind.sh` with that cluster selected.
+
 ### Basic Configuration
 
 ```yaml

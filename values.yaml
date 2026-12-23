@@ -192,6 +192,14 @@ loki:
 # ============================================================================
 mimir:
   enabled: true
+  # The upstream Quay images no longer allow anonymous pulls.
+  minio: &storageImages
+    image:
+      repository: docker.io/pgsty/minio
+      tag: latest@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+    mcImage:
+      repository: docker.io/pgsty/mc
+      tag: latest@sha256:6dbd022bd3c11bad8242646240b8fcd28f6facc1121b3616f6d0a49771f05080
   mimir:
     structuredConfig:
       limits:
@@ -267,6 +275,9 @@ mimir:
 tempo:
   enabled: true
   minio:
+    <<: *storageImages
+    # The optional console user hook uses the removed mc admin policy set command.
+    users: []
     enabled: true
     nameOverride: "tempo-minio"
     serviceAccount:
