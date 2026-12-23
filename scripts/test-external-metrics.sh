@@ -1,18 +1,20 @@
 #!/bin/bash
 
-# Test script to send OTLP metrics to the gateway from outside the cluster
+# Test script to send OTLP metrics to the collector from outside the cluster
 # Requires: curl
 
-set -e
+set -euo pipefail
+tmp=$(mktemp -d)
+trap 'rm -f "$tmp/test-metrics.json" "$tmp/response.txt"; rmdir "$tmp"' EXIT
 
 ENDPOINT="${OTEL_ENDPOINT:-http://localhost:4318}"
-TIMESTAMP=$(date +%s%N)
+TIMESTAMP=$(date +%s)000000000
 
 echo "Sending test metrics to OTLP endpoint: $ENDPOINT"
 echo "Timestamp: $TIMESTAMP"
 
 # Create OTLP/HTTP JSON payload with metrics
-cat > /tmp/test-metrics.json <<EOF
+cat > "$tmp/test-metrics.json" <<EOF
 {
   "resourceMetrics": [
     {
@@ -100,16 +102,16 @@ EOF
 
 echo ""
 echo "Payload:"
-cat /tmp/test-metrics.json | jq '.' 2>/dev/null || cat /tmp/test-metrics.json
+cat "$tmp/test-metrics.json" | jq '.' 2>/dev/null || cat "$tmp/test-metrics.json"
 echo ""
 
 # Send metrics via OTLP/HTTP
 echo "Sending metrics..."
-HTTP_CODE=$(curl -s -o /tmp/response.txt -w "%{http_code}" -X POST "$ENDPOINT/v1/metrics" \
+HTTP_CODE=$(curl -s -o "$tmp/response.txt" -w "%{http_code}" -X POST "$ENDPOINT/v1/metrics" \
   -H "Content-Type: application/json" \
-  -d @/tmp/test-metrics.json)
+  -d @"$tmp/test-metrics.json")
 
-BODY=$(cat /tmp/response.txt)
+BODY=$(cat "$tmp/response.txt")
 
 echo ""
 if [ "$HTTP_CODE" = "200" ] || [ "$HTTP_CODE" = "202" ]; then
@@ -131,6 +133,3 @@ echo "  1. Go to Explore"
 echo "  2. Select 'Mimir' datasource"
 echo "  3. Query: test_counter or test_gauge"
 echo ""
-
-# Clean up
-rm -f /tmp/test-metrics.json /tmp/response.txt

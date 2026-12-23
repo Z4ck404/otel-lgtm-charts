@@ -13,32 +13,30 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5.1.0
         with:
-          version: v3.18.4
+          version: v3.22.2
       - name: Build locked dependencies and validate examples
         run: |
           make deps
           git diff --exit-code -- Chart.lock
-          helm lint .
-          for values in values-dev.yaml examples/*.yaml; do
-            helm template otel-lgtm . -f "$values" >/dev/null
-          done
-      - uses: helm/kind-action@v1.12.0
+          make lint
+      - uses: helm/kind-action@v1.15.2
         with:
-          version: v0.29.0
-          node_image: kindest/node:v1.33.1
+          version: v0.33.0
+          node_image: kindest/node:v1.36.4
           cluster_name: lgtm
-      - name: Install cert-manager and the full stack
+      - name: Install the stack without cluster add-ons
+        run: helm install otel-lgtm . -f examples/kind-values.yaml -n observability --create-namespace --timeout 12m
+      - name: Check Grafana, metrics, logs and traces
+        run: make check
+      - name: Verify repeat upgrades and storage hooks
         run: |
-          helm install cert-manager jetstack/cert-manager --version v1.17.2 \
-            -n cert-manager --create-namespace --set crds.enabled=true --wait --timeout 5m
-          helm install otel-lgtm . -n observability --create-namespace --timeout 12m
-      - name: Verify workloads and service health
-        run: bash scripts/check-kind.sh
+          helm upgrade otel-lgtm . -f examples/kind-values.yaml -n observability --timeout 8m
+          make check
       - name: Diagnose failed install
         if: failure()
         run: |

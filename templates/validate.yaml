@@ -1,0 +1,15 @@
+{{- if or (hasKey .Values "lgtm-distributed") (hasKey .Values "opentelemetry-kube-stack") (hasKey .Values "lgtm") (hasKey .Values.otel "collectors") (hasKey .Values.otel "gatewayExposure") }}
+{{- fail "Legacy values detected. Start with the 0.2 examples and read docs/README.md before migrating." }}
+{{- end }}
+{{- if and .Values.mimir.enabled .Values.mimir.minio.enabled }}
+{{- fail "Bundled MinIO is unsupported. Use SeaweedFS or configure external S3." }}
+{{- end }}
+{{- if and .Values.mimir.enabled (not .Values.seaweedfs.enabled) (eq .Values.mimir.mimir.structuredConfig.common.storage.s3.endpoint "lgtm-store-all-in-one:8333") }}
+{{- fail "Set the Mimir S3 endpoint, credentials and buckets when disabling SeaweedFS. See examples/production-values.yaml." }}
+{{- end }}
+{{- if .Release.IsUpgrade }}
+  {{- $old := lookup "v1" "Service" .Release.Namespace (printf "%s-nginx" (include "stack.backend" (list . "mimir"))) }}
+  {{- if and $old (eq (index $old.metadata.annotations "meta.helm.sh/release-name") .Release.Name) }}
+    {{- fail "Detected a legacy Mimir gateway. Install a separate 0.2 release and migrate data before retiring the old stack. See docs/README.md." }}
+  {{- end }}
+{{- end }}

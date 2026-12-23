@@ -14,3 +14,11 @@
 *.code-workspace
 .history/
 *.log
+.github/
+.env
+secrets.yaml
+values-local.yaml
+manifests.yaml
+/otel-lgtm-stack-*.tgz
+
+/docs/image.png

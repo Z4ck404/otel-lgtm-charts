@@ -2,17 +2,20 @@ dependencies:
 - name: grafana
   repository: https://grafana-community.github.io/helm-charts
   version: 15.5.3
-- name: loki-distributed
-  repository: https://grafana.github.io/helm-charts
-  version: 0.80.5
+- name: loki
+  repository: https://grafana-community.github.io/helm-charts
+  version: 22.6.0
+- name: tempo
+  repository: https://grafana-community.github.io/helm-charts
+  version: 3.2.2
 - name: mimir-distributed
   repository: https://grafana.github.io/helm-charts
-  version: 5.8.0
-- name: tempo-distributed
-  repository: https://grafana.github.io/helm-charts
-  version: 1.48.1
-- name: opentelemetry-kube-stack
+  version: 6.2.3
+- name: seaweedfs
+  repository: https://seaweedfs.github.io/seaweedfs/helm
+  version: 4.59.0
+- name: opentelemetry-collector
   repository: https://open-telemetry.github.io/opentelemetry-helm-charts
-  version: 0.11.1
-digest: sha256:b9b6787ea16cb8edeacb8b14b0e1d22c490ca2b753d0e3ca8c7656bc311b64a4
-generated: "2026-12-23T11:50:51.815Z"
+  version: 0.185.0
+digest: sha256:7daac07b4f4c42c81a295c7c1936329b601b1f26982745e613562e55f3e6dcf0
+generated: "2026-12-23T15:40:39.843484+01:00"

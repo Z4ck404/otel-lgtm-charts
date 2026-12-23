@@ -1,48 +1,37 @@
 apiVersion: v2
 name: otel-lgtm-stack
-description: A Helm chart for deploying LGTM stack (Loki, Grafana, Tempo, Mimir) with OpenTelemetry Gateway
+description: Kubernetes telemetry with OpenTelemetry, Grafana, Loki, Tempo and Mimir
 type: application
-version: 0.1.0
-appVersion: "1.0"
-home: https://github.com/grafana/helm-charts
-sources:
-  - https://github.com/grafana/helm-charts/tree/main/charts/lgtm-distributed
-  - https://github.com/open-telemetry/opentelemetry-helm-charts
+version: 0.2.0
+kubeVersion: ">=1.32.0-0 <2.0.0-0"
+home: https://github.com/Z4ck404/otel-lgtm-charts
 maintainers:
   - name: Zakaria EL BAZI
     email: zakaria@elbazi.co
 dependencies:
-  # Grafana for visualization
   - name: grafana
-    alias: grafana
-    condition: grafana.enabled
     repository: https://grafana-community.github.io/helm-charts
     version: "15.5.3"
-  
-  # Loki for logs - using distributed mode
-  - name: loki-distributed
-    alias: loki
+    condition: grafana.enabled
+  - name: loki
+    repository: https://grafana-community.github.io/helm-charts
+    version: "22.6.0"
     condition: loki.enabled
-    repository: https://grafana.github.io/helm-charts
-    version: "^0.80.5"
-  
-  # Mimir for metrics - using distributed mode
+  - name: tempo
+    repository: https://grafana-community.github.io/helm-charts
+    version: "3.2.2"
+    condition: tempo.enabled
   - name: mimir-distributed
     alias: mimir
+    repository: https://grafana.github.io/helm-charts
+    version: "6.2.3"
     condition: mimir.enabled
-    repository: https://grafana.github.io/helm-charts
-    version: "^5.8.0"
-  
-  # Tempo for traces - using distributed mode
-  - name: tempo-distributed
-    alias: tempo
-    condition: tempo.enabled
-    repository: https://grafana.github.io/helm-charts
-    version: "^1.48.0"
-  
-  # OpenTelemetry Kube Stack for OTLP collection
-  - name: opentelemetry-kube-stack
+  - name: seaweedfs
+    repository: https://seaweedfs.github.io/seaweedfs/helm
+    version: "4.59.0"
+    condition: seaweedfs.enabled
+  - name: opentelemetry-collector
     alias: otel
-    condition: otel.enabled
     repository: https://open-telemetry.github.io/opentelemetry-helm-charts
-    version: "^0.11.1"
+    version: "0.185.0"
+    condition: otel.enabled

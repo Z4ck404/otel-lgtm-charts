@@ -1,595 +1,228 @@
-# ============================================================================
-# OTEL-LGTM Stack Configuration
-# ============================================================================
-# This chart deploys:
-#   1. LGTM Stack (via lgtm-distributed chart):
-#      - Loki: Log aggregation and storage
-#      - Grafana: Visualization and dashboards  
-#      - Tempo: Distributed tracing backend
-#      - Mimir: Prometheus-compatible metrics storage (replaces Prometheus)
-#
-#   2. OpenTelemetry Components (via opentelemetry-kube-stack chart):
-#      - Gateway Collector: Central OTLP receiver that routes data to LGTM
-#      - Daemon Collector: Node-level collection (logs, metrics, events)
-#      - Operator: Manages collector lifecycle
-#
-# Data Flow:
-#   Apps (OTLP) -> Daemon Collector -> Gateway Collector -> LGTM Stack
-#                                                          ├─> Loki (logs)
-#                                                          ├─> Mimir (metrics)
-#                                                          └─> Tempo (traces)
-#
-# Note: Prometheus CRDs are installed for scrape configuration only.
-#       Mimir is used as the actual metrics backend (not Prometheus server).
-# ============================================================================
-
-# Global configuration
-global:
-  clusterName: "my-cluster"
-
-# ============================================================================
-# Grafana - Visualization and Dashboards
-# ============================================================================
 grafana:
   enabled: true
+  persistence:
+    enabled: true
+    size: 2Gi
+  deploymentStrategy:
+    type: Recreate
   datasources:
     datasources.yaml:
       apiVersion: 1
       datasources:
-        - name: Loki
-          uid: loki
-          type: loki
-          url: http://{{ .Release.Name }}-loki-gateway
-          isDefault: false
         - name: Mimir
           uid: prom
           type: prometheus
-          url: http://{{ .Release.Name }}-mimir-nginx/prometheus
+          url: 'http://{{ include "stack.backend" (list . "mimir") }}-gateway/prometheus'
           isDefault: true
+        - name: Loki
+          uid: loki
+          type: loki
+          url: 'http://{{ include "stack.backend" (list . "loki") }}:3100'
         - name: Tempo
           uid: tempo
           type: tempo
-          url: http://{{ .Release.Name }}-tempo-query-frontend:3200
-          isDefault: false
+          url: 'http://{{ include "stack.backend" (list . "tempo") }}:3200'
           jsonData:
             tracesToLogsV2:
               datasourceUid: loki
-            lokiSearch:
-              datasourceUid: loki
             tracesToMetrics:
               datasourceUid: prom
-            serviceMap:
-              datasourceUid: prom
-
-# ============================================================================
-# Loki - Log Aggregation (Distributed Mode)
-# ============================================================================
-lgtm-distributed:
-  loki:
-    enabled: true
-    gateway:
-      enabled: true
-    memberlist:
-      service:
-        enabled: true
 
 loki:
   enabled: true
+  sidecar:
+    rules: {enabled: false}
+  deploymentMode: Monolithic
   loki:
-    image:
-      tag: "3.0.0"
-    structuredConfig: {}
-    config: |
-      auth_enabled: false
-
-      server:
-        http_listen_port: 3100
-
-      common:
-        compactor_address: {{ printf "http://%s:3100" (include "loki.compactorFullname" .) }}
-        instance_interface_names:
-          - eth0
-        path_prefix: /var/loki
-        replication_factor: 1
-        ring:
-          kvstore:
-            store: memberlist
-
-      memberlist:
-        cluster_label: {{ printf "%s.%s" (include "loki.fullname" .) .Release.Namespace }}
-        join_members:
-          - {{ include "loki.fullname" . }}-memberlist
-
-      distributor:
-        ring:
-          kvstore:
-            store: memberlist
-
-      ingester_client:
-        grpc_client_config:
-          grpc_compression: gzip
-
-      ingester:
-        chunk_encoding: snappy
-        chunk_idle_period: 30m
-        chunk_retain_period: 1m
-        lifecycler:
-          ring:
-            kvstore:
-              store: memberlist
-            replication_factor: 1
-        wal:
-          enabled: true
-          dir: /var/loki/wal
-
-      frontend:
-        compress_responses: true
-        log_queries_longer_than: 5s
-        tail_proxy_url: {{ printf "http://%s:3100" (include "loki.querierFullname" .) }}
-
-      frontend_worker:
-        frontend_address: {{ printf "%s-headless:9095" (include "loki.queryFrontendFullname" .) }}
-
-      querier:
-        query_ingesters_within: 2h
-
-      query_range:
-        align_queries_with_step: true
-        cache_results: true
-        max_retries: 5
-        results_cache:
-          cache:
-            embedded_cache:
-              enabled: true
-              ttl: 24h
-
-      limits_config:
-        allow_structured_metadata: true
-        max_cache_freshness_per_query: 10m
-        reject_old_samples: true
-        reject_old_samples_max_age: 168h
-        split_queries_by_interval: 15m
-
-      schema_config:
-        configs:
-          - from: "2024-01-01"
-            store: tsdb
-            object_store: filesystem
-            schema: v13
-            index:
-              prefix: loki_index_
-              period: 24h
-
-      storage_config:
-        filesystem:
-          directory: /var/loki/chunks
-        tsdb_shipper:
-          active_index_directory: /var/loki/index
-          cache_location: /var/loki/cache
-          cache_ttl: 24h
-
-      compactor:
-        delete_request_store: filesystem
-        working_directory: /var/loki/compactor
-
-      ruler:
-        alertmanager_url: https://alertmanager.xx
-        external_url: https://alertmanager.xx
-        ring:
-          kvstore:
-            store: memberlist
-        rule_path: /tmp/loki/scratch
-        storage:
-          local:
-            directory: /etc/loki/rules
-
-      runtime_config:
-        file: /var/loki-runtime/runtime.yaml
-
-
-# ============================================================================
-# Mimir - Metrics Storage (Distributed Mode)
-# ============================================================================
-mimir:
-  enabled: true
-  # The upstream Quay images no longer allow anonymous pulls.
-  minio: &storageImages
-    image:
-      repository: docker.io/pgsty/minio
-      tag: latest@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
-    mcImage:
-      repository: docker.io/pgsty/mc
-      tag: latest@sha256:6dbd022bd3c11bad8242646240b8fcd28f6facc1121b3616f6d0a49771f05080
-  mimir:
-    structuredConfig:
-      limits:
-        # Keep kubelet samples for distinct pods, containers and volumes in separate series.
-        promote_otel_resource_attributes: "k8s.namespace.name,k8s.pod.name,k8s.container.name,k8s.node.name,container.name,k8s.volume.name"
-        max_label_names_per_series: 50  # Increased from default 30 to handle OTEL metrics
-  # Disable Grafana Agent Operator (we use OpenTelemetry instead)
-  metaMonitoring:
-    grafanaAgent:
-      enabled: false
-      installOperator: false  # We use OpenTelemetry for all telemetry collection
-    serviceMonitor:
-      enabled: false  # Disable since we're using OTEL, not Prometheus Operator
-    dashboards:
-      enabled: false  # Can enable later if you want to see Mimir self-monitoring dashboards
-  alertmanager:
-    resources:
-      requests:
-        cpu: 20m
-  compactor:
-    resources:
-      requests:
-        cpu: 20m
-  distributor:
-    resources:
-      requests:
-        cpu: 20m
-  ingester:
-    replicas: 2
-    zoneAwareReplication:
-      enabled: false
-    resources:
-      requests:
-        cpu: 20m
-  overrides_exporter:
-    resources:
-      requests:
-        cpu: 20m
-  querier:
+    auth_enabled: false
+    commonConfig:
+      replication_factor: 1
+    storage:
+      type: filesystem
+    schemaConfig:
+      configs:
+        - from: "2024-01-01"
+          store: tsdb
+          object_store: filesystem
+          schema: v13
+          index:
+            prefix: loki_index_
+            period: 24h
+    limits_config:
+      retention_period: 168h
+      allow_structured_metadata: true
+    compactor:
+      retention_enabled: true
+      delete_request_store: filesystem
+  singleBinary:
     replicas: 1
-    resources:
-      requests:
-        cpu: 20m
-  query_frontend:
-    resources:
-      requests:
-        cpu: 20m
-  query_scheduler:
-    replicas: 1
-    resources:
-      requests:
-        cpu: 20m
-  ruler:
-    resources:
-      requests:
-        cpu: 20m
-  store_gateway:
-    zoneAwareReplication:
-      enabled: false
-    resources:
-      requests:
-        cpu: 20m
-  rollout_operator:
-    fullnameOverride: "mimir-rollout-operator"
-    serviceAccount:
-      create: true
-      name: "mimir-rollout-operator-sa"
-    resources:
-      requests:
-        cpu: 20m
+    persistence:
+      enabled: true
+      size: 10Gi
+      enableStatefulSetAutoDeletePVC: false
+  read: {replicas: 0}
+  write: {replicas: 0}
+  backend: {replicas: 0}
+  gateway: {enabled: false}
+  chunksCache: {enabled: false}
+  resultsCache: {enabled: false}
+  lokiCanary: {enabled: false}
+  test: {enabled: false}
 
-# ============================================================================
-# Tempo - Distributed Tracing (Distributed Mode)
-# ============================================================================
 tempo:
   enabled: true
-  minio:
-    <<: *storageImages
-    # The optional console user hook uses the removed mc admin policy set command.
-    users: []
+  persistence:
     enabled: true
-    nameOverride: "tempo-minio"
-    serviceAccount:
-      create: true
-      name: "tempo-minio-sa"
-  rollout_operator:
-    fullnameOverride: "tempo-rollout-operator"
-    serviceAccount:
-      create: true
-      name: "tempo-rollout-operator-sa"
+    size: 10Gi
+  tempo:
+    retention: 48h
+
+# One embedded object store per namespace. The S3 chart generates the credentials.
+seaweedfs:
+  enabled: true
+  fullnameOverride: lgtm-store
+  global:
+    seaweedfs:
+      createClusterRole: false
+      automountServiceAccountToken: false
+  networkPolicy:
+    enabled: true
+    extraIngress:
+      - from:
+          - podSelector:
+              matchLabels:
+                app.kubernetes.io/name: mimir
+        ports:
+          - port: 8333
+            protocol: TCP
+  master: {enabled: false}
+  volume: {enabled: false}
+  filer: {enabled: false}
+  allInOne:
+    enabled: true
+    data:
+      type: persistentVolumeClaim
+      size: 10Gi
+    s3:
+      enabled: true
+      enableAuth: true
+      createBuckets:
+        - name: mimir-blocks
+        - name: mimir-rules
+        - name: mimir-alerts
+
+mimir:
+  enabled: true
+  minio: {enabled: false}
+  kafka: {enabled: false}
+  rollout_operator: {enabled: false}
+  global:
+    extraEnv:
+      - name: MIMIR_S3_ACCESS_KEY
+        valueFrom:
+          secretKeyRef:
+            name: lgtm-store-s3-secret
+            key: admin_access_key_id
+      - name: MIMIR_S3_SECRET_KEY
+        valueFrom:
+          secretKeyRef:
+            name: lgtm-store-s3-secret
+            key: admin_secret_access_key
+  mimir:
+    # Follow the chart's classic-architecture.yaml to run without Kafka.
+    serverCertPath: ""
+    serverKeyPath: ""
+    caCertPath: ""
+    structuredConfig:
+      ingest_storage:
+        enabled: false
+        kafka:
+          address: null
+          topic: null
+          auto_create_topic_default_partitions: null
+      distributor:
+        remote_timeout: null
+      ingester:
+        push_grpc_method_enabled: null
+        ring:
+          replication_factor: 1
+      common:
+        storage:
+          backend: s3
+          s3:
+            endpoint: lgtm-store-all-in-one:8333
+            insecure: true
+            bucket_lookup_type: path
+            access_key_id: ${MIMIR_S3_ACCESS_KEY}
+            secret_access_key: ${MIMIR_S3_SECRET_KEY}
+      blocks_storage:
+        s3:
+          bucket_name: mimir-blocks
+      ruler_storage:
+        s3:
+          bucket_name: mimir-rules
+      alertmanager_storage:
+        s3:
+          bucket_name: mimir-alerts
+      limits:
+        compactor_blocks_retention_period: 7d
+        out_of_order_time_window: 5m
+        promote_otel_resource_attributes: "k8s.namespace.name,k8s.pod.name,k8s.container.name,k8s.node.name,container.name,k8s.volume.name"
+        max_label_names_per_series: 50
   ingester:
     replicas: 1
+    zoneAwareReplication: {enabled: false}
+  store_gateway:
+    zoneAwareReplication: {enabled: false}
+  querier: {replicas: 1}
+  query_scheduler: {replicas: 1}
 
-# ============================================================================
-# OpenTelemetry - OTLP Collection and Forwarding
-# ============================================================================
 otel:
+  nameOverride: collector
   enabled: true
-  fullnameOverride: "otel"
-  clusterName: ""
-
-  # OpenTelemetry Operator
-  opentelemetry-operator:
+  mode: daemonset
+  image:
+    repository: otel/opentelemetry-collector-k8s
+  service:
     enabled: true
-    manager:
-      collectorImage:
-        repository: otel/opentelemetry-collector-contrib
-    admissionWebhooks:
-      failurePolicy: "Ignore"
-    crds:
-      create: false
-
-  # CRDs
-  # installOtel: Install OpenTelemetry CRDs (OpenTelemetryCollector, Instrumentation, etc.)
-  # installPrometheus: Install Prometheus Operator CRDs (ServiceMonitor, PodMonitor, etc.)
-  #   Note: This only installs the CRDs for configuration, NOT a Prometheus server.
-  #   We use Mimir (in LGTM stack) as the actual metrics backend.
-  #   These CRDs are used by the daemon collector for Prometheus scrape_configs.
-  crds:
-    installOtel: true
-    installPrometheus: true  # CRDs only - no Prometheus server installed
-
-  # Default collector configuration
-  defaultCRConfig:
-    enabled: false
-
-  # Collectors configuration
-  collectors:
-    # Gateway collector - receives from agents and forwards to LGTM
-    # NOTE: Disabled due to naming conflict with daemon collector
-    # Both get the same base name from fullnameOverride
-    gateway:
-      enabled: false
-      mode: deployment
-      suffix: gateway
-      replicas: 1
-      resources:
-        limits:
-          cpu: 500m
-          memory: 1Gi
-        requests:
-          cpu: 200m
-          memory: 512Mi
-      
-      config:
-        receivers:
-          otlp:
-            protocols:
-              grpc:
-                endpoint: 0.0.0.0:4317
-              http:
-                endpoint: 0.0.0.0:4318
-
-        processors:
-          batch:
-            send_batch_size: 10000
-            timeout: 10s
-            send_batch_max_size: 11000
-          
-          memory_limiter:
-            check_interval: 1s
-            limit_percentage: 75
-            spike_limit_percentage: 15
-          
-          resourcedetection:
-            detectors: [env, system]
-            timeout: 2s
-            override: false
-
-        exporters:
-          # Export logs to Loki (LGTM stack) via OTLP/HTTP
-          otlphttp/loki:
-            endpoint: http://{{ .Release.Name }}-loki-distributor:3100/otlp
-            headers:
-              X-Scope-OrgID: "anonymous"
-            tls:
-              insecure: true
-          
-          # Export metrics to Mimir (LGTM stack) via nginx gateway with OTLP
-          otlphttp/mimir:
-            endpoint: http://{{ .Release.Name }}-mimir-nginx:80/otlp
-            headers:
-              X-Scope-OrgID: "anonymous"
-            tls:
-              insecure: true
-          
-          # Export traces to Tempo (LGTM stack)
-          otlp/tempo:
-            endpoint: "{{ .Release.Name }}-tempo-distributor:4317"
-            tls:
-              insecure: true
-          
-          # Debug exporter for troubleshooting
-          debug:
-            verbosity: detailed
-            sampling_initial: 5
-            sampling_thereafter: 200
-
-        service:
-          pipelines:
-            traces:
-              receivers: [otlp]
-              processors: [memory_limiter, resourcedetection, batch]
-              exporters: [otlp/tempo, debug]
-            
-            metrics:
-              receivers: [otlp]
-              processors: [memory_limiter, resourcedetection, batch]
-              exporters: [otlphttp/mimir, debug]
-            
-            logs:
-              receivers: [otlp]
-              processors: [memory_limiter, batch]
-              exporters: [otlphttp/loki, debug]
-
-      # Service configuration to expose the gateway
-      ports:
-        - name: otlp-grpc
-          port: 4317
-          targetPort: 4317
-          protocol: TCP
-        - name: otlp-http
-          port: 4318
-          targetPort: 4318
-          protocol: TCP
-
-    # Daemon collector - runs on each node for node-level collection
-    daemon:
-      enabled: true
-      mode: daemonset
-      suffix: daemon
-      resources:
-        limits:
-          cpu: 200m
-          memory: 500Mi
-        requests:
-          cpu: 100m
-          memory: 250Mi
-      
-      scrape_configs_file: "daemon_scrape_configs.yaml"
-      
-      presets:
-        logsCollection:
-          enabled: true
-          includeCollectorLogs: true
-        kubeletMetrics:
-          enabled: true
-        hostMetrics:
-          enabled: true
-        kubernetesAttributes:
-          enabled: true
-      
-      config:
-        receivers:
-          otlp:
-            protocols:
-              grpc:
-                endpoint: 0.0.0.0:4317
-              http:
-                endpoint: 0.0.0.0:4318
-
-        processors:
-          resourcedetection/env:
-            detectors: [env, k8snode]
-            timeout: 2s
-            override: false
-          
-          resource/hostname:
-            attributes:
-              - key: host.name
-                from_attribute: k8s.node.name
-                action: insert
-          
-          batch:
-            send_batch_size: 1000
-            timeout: 1s
-            send_batch_max_size: 1500
-
-        exporters:
-          # Export logs to Loki via OTLP/HTTP (requires Loki 3.x)
-          otlphttp/loki:
-            endpoint: http://{{ .Release.Name }}-loki-distributor:3100/otlp
-            headers:
-              X-Scope-OrgID: "anonymous"
-            tls:
-              insecure: true
-          
-          otlphttp/mimir:
-            endpoint: http://{{ .Release.Name }}-mimir-nginx:80/otlp
-            headers:
-              X-Scope-OrgID: "anonymous"
-            tls:
-              insecure: true
-          
-          otlp/tempo:
-            endpoint: "{{ .Release.Name }}-tempo-distributor:4317"
-            tls:
-              insecure: true
-
-        service:
-          pipelines:
-            traces:
-              receivers: [otlp]
-              processors: [resourcedetection/env, resource/hostname, batch]
-              exporters: [otlp/tempo]
-            
-            metrics:
-              receivers: [otlp]
-              processors: [resourcedetection/env, resource/hostname, batch]
-              exporters: [otlphttp/mimir]
-            
-            logs:
-              receivers: [otlp]
-              processors: [resourcedetection/env, resource/hostname, batch]
-              exporters: [otlphttp/loki]
-
-  # Cluster role - chart will create ClusterRole for the collectors
-  clusterRole:
-    enabled: true
-
-  # Instrumentation
-  instrumentation:
-    enabled: false
-    exporter:
-      endpoint: http://{{ .Release.Name }}-otel-daemon:4317
-    resource:
-      addK8sUIDAttributes: true
-    propagators:
-      - tracecontext
-      - baggage
-      - b3
-
-  # Exposure configuration for the OTLP gateway
-  gatewayExposure:
-    # Optional dedicated Service (e.g. LoadBalancer / NodePort) that targets the gateway pods.
+    type: ClusterIP
+    internalTrafficPolicy: Cluster
+  ports:
+    otlp: {hostPort: null}
+    otlp-http: {hostPort: null}
+    jaeger-compact: {enabled: false}
+    jaeger-thrift: {enabled: false}
+    jaeger-grpc: {enabled: false}
+    zipkin: {enabled: false}
+  presets:
+    logsCollection: {enabled: true}
+    kubeletMetrics: {enabled: true}
+    hostMetrics: {enabled: true}
+    kubernetesAttributes: {enabled: true}
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 512Mi}
+  config:
+    # Listen on the pod interface and loopback for kubectl port-forward.
+    receivers:
+      otlp:
+        protocols:
+          grpc: {endpoint: "0.0.0.0:4317"}
+          http: {endpoint: "0.0.0.0:4318"}
+    exporters:
+      otlp_http/loki:
+        endpoint: 'http://{{ include "stack.backend" (list . "loki") }}:3100/otlp'
+      otlp_http/mimir:
+        endpoint: 'http://{{ include "stack.backend" (list . "mimir") }}-gateway/otlp'
+      otlp_grpc/tempo:
+        endpoint: '{{ include "stack.backend" (list . "tempo") }}:4317'
+        tls: {insecure: true}
     service:
-      enabled: true
-      name: "otel-gateway-external"
-      type: NodePort
-      annotations: {}
-      labels: {}
-      selector: {}
-      loadBalancerIP: ""
-      loadBalancerSourceRanges: []
-      externalTrafficPolicy: ""
-      internalTrafficPolicy: ""
-      ports:
-        - name: otlp-grpc
-          port: 4317
-          targetPort: 4317
-          protocol: TCP
-          nodePort: 30317
-        - name: otlp-http
-          port: 4318
-          targetPort: 4318
-          protocol: TCP
-          nodePort: 30318
-
-    # Optional Ingress targeting the gateway Service for OTLP/HTTP (and optionally gRPC if supported).
-    ingress:
-      enabled: false
-      name: ""
-      className: ""
-      annotations: {}
-      labels: {}
-      serviceName: ""
-      hosts:
-        - host: ""
-          paths:
-            - path: /
-              pathType: Prefix
-              port: 4318
-      tls: []
-
-    # Gateway API exposure (TCPRoute for gRPC and HTTPRoute for OTLP/HTTP).
-    gatewayAPI:
-      enabled: false
-      serviceName: ""
-      parentRefs: []
-      hostnames: []
-      grpc:
-        enabled: true
-        name: ""
-        port: 4317
-        parentRefs: []
-        hostnames: []
-      http:
-        enabled: true
-        name: ""
-        port: 4318
-        parentRefs: []
-        hostnames: []
-        matches: []
+      pipelines:
+        logs:
+          exporters: [otlp_http/loki]
+        metrics:
+          exporters: [otlp_http/mimir]
+        traces:
+          receivers: [otlp]
+          exporters: [otlp_grpc/tempo]

@@ -1,151 +1,16 @@
-# Example: Custom Exporters
-# This example shows how to add custom exporters for sending data to external systems
-
-lgtm:
-  enabled: true
-
+# Mirror traces over TLS. Replace the endpoint and create the referenced Secret.
 otel:
-  enabled: true
-
-opentelemetry-kube-stack:
-  collectors:
-    gateway:
-      enabled: true
-      replicas: 2
-      
-      config:
-        receivers:
-          otlp:
-            protocols:
-              grpc:
-                endpoint: 0.0.0.0:4317
-              http:
-                endpoint: 0.0.0.0:4318
-        
-        processors:
-          batch:
-            send_batch_size: 10000
-            timeout: 10s
-          
-          memory_limiter:
-            check_interval: 1s
-            limit_percentage: 75
-            spike_limit_percentage: 15
-          
-          # Example: Filter out health check traces
-          filter/healthcheck:
-            traces:
-              span:
-                - 'attributes["http.target"] == "/health"'
-                - 'attributes["http.target"] == "/healthz"'
-          
-          # Example: Sample traces (keep 10%)
-          probabilistic_sampler:
-            sampling_percentage: 10
-          
-          # Example: Add custom attributes
-          resource:
-            attributes:
-              - key: environment
-                value: staging
-                action: insert
-              - key: deployment.version
-                value: v1.2.3
-                action: insert
-        
-        exporters:
-          # Export to LGTM stack
-          otlphttp/loki:
-            endpoint: http://{{ .Release.Name }}-loki-distributor:3100/otlp
-            headers:
-              X-Scope-OrgID: "anonymous"
-            tls:
-              insecure: true
-          
-          otlphttp/mimir:
-            endpoint: http://{{ .Release.Name }}-lgtm-distributed-mimir-nginx/otlp
-            tls:
-              insecure: true
-          
-          otlp/tempo:
-            endpoint: "{{ .Release.Name }}-lgtm-distributed-tempo-distributor:4317"
-            tls:
-              insecure: true
-          
-          # Example: Export to external Jaeger
-          # otlp/jaeger:
-          #   endpoint: jaeger-collector.external:4317
-          #   tls:
-          #     insecure: false
-          #     cert_file: /certs/tls.crt
-          #     key_file: /certs/tls.key
-          
-          # Example: Export to Datadog
-          # datadog:
-          #   api:
-          #     key: ${env:DD_API_KEY}
-          #     site: datadoghq.com
-          
-          # Example: Export to New Relic
-          # otlp/newrelic:
-          #   endpoint: otlp.nr-data.net:4317
-          #   headers:
-          #     api-key: ${env:NEW_RELIC_LICENSE_KEY}
-          
-          # Example: Export to Elastic APM
-          # otlp/elastic:
-          #   endpoint: https://apm.elastic.example.com:8200
-          #   headers:
-          #     Authorization: Bearer ${env:ELASTIC_APM_SECRET_TOKEN}
-          
-          # Example: Export metrics to Prometheus Remote Write
-          # prometheusremotewrite:
-          #   endpoint: http://prometheus.external:9090/api/v1/write
-          #   tls:
-          #     insecure: false
-          
-          debug:
-            verbosity: detailed
-            sampling_initial: 5
-            sampling_thereafter: 200
-        
-        service:
-          pipelines:
-            traces:
-              receivers: [otlp]
-              processors: [memory_limiter, filter/healthcheck, probabilistic_sampler, resource, batch]
-              exporters: [otlp/tempo, debug]
-            
-            metrics:
-              receivers: [otlp]
-              processors: [memory_limiter, resource, batch]
-              exporters: [otlphttp/mimir, debug]
-            
-            logs:
-              receivers: [otlp]
-              processors: [memory_limiter, resource, batch]
-              exporters: [otlphttp/loki, debug]
-      
-      # Example: Mount secrets for external exporters
-      # volumes:
-      #   - name: certs
-      #     secret:
-      #       secretName: external-certs
-      # 
-      # volumeMounts:
-      #   - name: certs
-      #     mountPath: /certs
-      #     readOnly: true
-      
-      # Example: Environment variables for API keys
-      # env:
-      #   - name: DD_API_KEY
-      #     valueFrom:
-      #       secretKeyRef:
-      #         name: datadog-secret
-      #         key: api-key
-      #   - name: NEW_RELIC_LICENSE_KEY
-      #     valueFrom:
-      #       secretKeyRef:
-      #         name: newrelic-secret
-      #         key: license-key
+  extraEnvs:
+    - name: TRACE_TOKEN
+      valueFrom:
+        secretKeyRef: {name: trace-exporter, key: token}
+  config:
+    exporters:
+      otlp_http/secondary:
+        endpoint: https://traces.example.com
+        headers:
+          Authorization: 'Bearer ${env:TRACE_TOKEN}'
+    service:
+      pipelines:
+        traces:
+          exporters: [otlp_grpc/tempo, otlp_http/secondary]

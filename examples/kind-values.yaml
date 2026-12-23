@@ -1,0 +1,6 @@
+# Only for disposable kind clusters. Their kubelet certs lack node IP SANs.
+otel:
+  config:
+    receivers:
+      kubelet_stats:
+        insecure_skip_verify: true
