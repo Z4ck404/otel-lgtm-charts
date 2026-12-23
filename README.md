@@ -94,7 +94,7 @@ The bundled Mimir and Tempo object stores use digest-pinned `pgsty/minio` and `p
 
 ### Integration test
 
-On pull requests and pushes to main, GitHub Actions creates a single-node kind cluster, installs cert-manager and the locked stack, waits for all workloads including the OpenTelemetry collector, and checks Grafana, Loki, Mimir and Tempo over HTTP. To repeat the checks on an installed test release named `otel-lgtm` in `observability`, run `bash scripts/check-kind.sh` with that cluster selected.
+On pull requests and pushes to main, GitHub Actions creates a single-node kind cluster, installs cert-manager and the locked stack, waits for all workloads including the OpenTelemetry collector, checks Grafana, Loki, Mimir and Tempo over HTTP, and queries Mimir for distinct container CPU series. Mimir now promotes Kubernetes namespace, pod, node, container and volume attributes to labels to prevent duplicate samples. This increases the number of stored series. To repeat the checks on an installed test release named `otel-lgtm` in `observability`, install `jq` and run `bash scripts/check-kind.sh` with that cluster selected.
 
 ### Basic Configuration
 
