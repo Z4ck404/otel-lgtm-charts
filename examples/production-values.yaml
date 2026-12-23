@@ -10,29 +10,29 @@ lgtm:
 otel:
   enabled: true
 
-lgtm-distributed:
-  grafana:
+grafana:
+  enabled: true
+  replicas: 2
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 200m
+      memory: 256Mi
+  persistence:
     enabled: true
-    replicas: 2
-    resources:
-      limits:
-        cpu: 500m
-        memory: 512Mi
-      requests:
-        cpu: 200m
-        memory: 256Mi
-    persistence:
-      enabled: true
-      size: 10Gi
-    ingress:
-      enabled: true
-      hosts:
-        - grafana.example.com
-      tls:
-        - secretName: grafana-tls
-          hosts:
-            - grafana.example.com
-  
+    size: 10Gi
+  ingress:
+    enabled: true
+    hosts:
+      - grafana.example.com
+    tls:
+      - secretName: grafana-tls
+        hosts:
+          - grafana.example.com
+
+lgtm-distributed:
   loki:
     enabled: true
     ingester:
