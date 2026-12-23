@@ -1,270 +1,88 @@
-# OTEL-LGTM Stack
+# OpenTelemetry + LGTM for Kubernetes
 
-A Helm chart deploying the complete LGTM observability stack (Loki, Grafana, Tempo, Mimir) with OpenTelemetry collectors for unified telemetry ingestion. A production ready version of [docker-otel-lgtm](https://github.com/grafana/docker-otel-lgtm).
+Install Grafana, Loki, Tempo, Mimir and an OpenTelemetry Collector on each node with one Helm release. Send telemetry to one internal endpoint and explore all three signals in Grafana. The default installation uses persistent volumes and a private SeaweedFS S3 service for Mimir. No MinIO, Kafka, operator, CRDs or cert-manager installation is required.
 
-📖 **Read the detailed guide**: [Deploying an OpenTelemetry-native LGTM Stack on Kubernetes](https://awsmorocco.com/deploying-an-opentelemetry-native-lgtm-stack-on-kubernetes-6ed210e88d14)
+> [!IMPORTANT]
+> Version 0.2 changes storage, services and collector configuration. **Use a new release and namespace for 0.1 migrations.** Read the [migration guide](docs/README.md#migrate-from-01) before changing an existing installation. The defaults prioritize a small footprint and use single replicas.
 
-> [!WARNING]
-> Two of the Grafana charts this stack depends on (`loki-distributed`, `tempo-distributed`) are **deprecated** in `grafana/helm-charts`. Grafana itself now comes from the maintained `grafana-community` chart repository. See [Upstream Chart Status](#upstream-chart-status) for details and maintained replacements.
+## First install
 
-## Architecture
+Use Kubernetes 1.32 or newer, Helm 3.18+ in the 3.x series, a matching kubectl, Make and a default dynamic StorageClass. The default claims request 39 GiB in total. The checks also need Bash, jq, curl and permission to port-forward pods and proxy services.
 
-![LGTM Stack Architecture](docs/image.png)
+Run these commands from a checkout of this repository, with kubectl pointed at the intended cluster.
 
-The LGTM stack provides a complete observability solution with OpenTelemetry-native ingestion:
-
-```
-Applications (OTLP) → OTEL Gateway → LGTM Stack
-                                    ├─> Loki (logs)
-                                    ├─> Mimir (metrics)  
-                                    └─> Tempo (traces)
-                                            ↓
-                                        Grafana
-```
-
-**Components:**
-- **Loki**: Log aggregation with native OTLP support (v3.0+)
-- **Grafana**: Visualization and dashboards
-- **Tempo**: Distributed tracing with OTLP ingestion
-- **Mimir**: Prometheus-compatible metrics storage with OTLP support
-- **OTEL Collector**: OTLP receiver (gRPC :4317, HTTP :4318) and telemetry processing
-
-**Key Features:**
-- ✅ **Full OTLP Support**: Native ingestion for logs, metrics, and traces
-- ✅ **External OTLP Ingestion**: Send telemetry from outside the cluster
-- ✅ **In-cluster Collection**: Kubernetes logs, metrics, and traces
-- ✅ **Production Ready**: Distributed components with persistence
-
-## Prerequisites
-
-- Kubernetes 1.25+ (required by the `grafana-community/grafana` chart)
-- Helm 3.8+
-- cert-manager (for OpenTelemetry Operator webhooks)
-
-## Quick Start
-
-```bash
-# 1. Install cert-manager
-make install-cert-manager
-
-# 2. Install the stack
+```sh
+kubectl config current-context
+kubectl get storageclass
 make install
-
-# 3. Access Grafana
+make check
+make password
 make grafana
-# In another terminal, retrieve the password for admin at http://localhost:3000
-kubectl -n observability get secret otel-lgtm-grafana -o jsonpath='{.data.admin-password}' | base64 -d && echo
 ```
 
-## Installation
+Open [Grafana](http://localhost:3000) and sign in as `admin` with the generated password. Keep the port-forward running. In **Explore**, choose Mimir and query `container_cpu_time`, choose Loki and query `{service_name="stack-smoke"}`, or paste the trace ID printed by `make check` into Tempo.
 
-### Manual Installation
+For a **disposable kind cluster**, use the following sequence instead. The override relaxes kubelet certificate verification only for this test environment.
 
-```bash
-# Install cert-manager
-make install-cert-manager
-
-# Update dependencies
-make deps
-
-# Install with default values
-make install
-
-# Or install with minimal resources
-make install-minimal
+```sh
+kind create cluster --name telemetry
+make install VALUES_FILE=examples/kind-values.yaml
+make check
 ```
 
-### Helm Direct
+To use Helm directly, run `make deps`, then `helm install otel-lgtm . -n observability --create-namespace --timeout 15m` and `make check`. Let the post-install bucket hook finish before waiting for workloads. Adding `--wait` to the initial Helm install can leave Mimir waiting for its own buckets.
 
-```bash
-helm repo add grafana https://grafana.github.io/helm-charts
-helm repo add grafana-community https://grafana-community.github.io/helm-charts
-helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts
-helm repo update
-helm dependency build --skip-refresh
+## Send telemetry
 
-helm install otel-lgtm . -n observability --create-namespace
-```
-
-## Configuration
-
-### Storage and upgrades
-
-The bundled Mimir and Tempo object stores use digest-pinned `pgsty/minio` and `pgsty/mc` community images because anonymous pulls of the original Quay images failed. Tempo no longer creates the optional MinIO console user. The chart still provisions the trace bucket. Before upgrading an existing deployment, back up your volumes and test against a copy. The kind workflow tests fresh installs only. To select your own images, set `image` and `mcImage` under both `mimir.minio` and `tempo.minio`.
-
-### Integration test
-
-On pull requests and pushes to main, GitHub Actions creates a single-node kind cluster, installs cert-manager and the locked stack, waits for all workloads including the OpenTelemetry collector, checks Grafana, Loki, Mimir and Tempo over HTTP, and queries Mimir for distinct container CPU series. Mimir now promotes Kubernetes namespace, pod, node, container and volume attributes to labels to prevent duplicate samples. This increases the number of stored series. To repeat the checks on an installed test release named `otel-lgtm` in `observability`, install `jq` and run `bash scripts/check-kind.sh` with that cluster selected.
-
-### Basic Configuration
+The default Collector Service is internal to the cluster. Applications using OTLP/HTTP can set the following environment variables.
 
 ```yaml
-# Enable/disable components
-lgtm:
-  enabled: true
-otel:
-  enabled: true
-
-# Scale gateway
-opentelemetry-kube-stack:
-  collectors:
-    gateway:
-      replicas: 2
-      resources:
-        requests:
-          cpu: 200m
-          memory: 512Mi
+env:
+  - name: OTEL_EXPORTER_OTLP_ENDPOINT
+    value: http://otel-lgtm-collector.observability.svc:4318
+  - name: OTEL_EXPORTER_OTLP_PROTOCOL
+    value: http/protobuf
 ```
 
-### Gateway Endpoints
+Use port 4317 for gRPC. For local testing, run `make otlp` and use another terminal.
 
-Send telemetry to the OpenTelemetry collector:
-- **gRPC**: `otel-collector:4317` 
-- **HTTP**: `otel-collector:4318`
-
-Example environment variables:
-```bash
-OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+```sh
+scripts/send-otlp-log.sh --endpoint http://127.0.0.1:4318 --message "hello from Kubernetes"
+scripts/send-test-data.sh
+scripts/test-external-metrics.sh
 ```
 
-### External OTLP Ingestion
+The Collector reads node metrics, kubelet metrics and pod logs. It enriches telemetry with Kubernetes metadata. Treat this as cluster-wide access to sensitive data. Use a trusted namespace and restrict access to the unauthenticated OTLP and backend APIs.
 
-To send telemetry from outside the cluster:
+## Choose a configuration
 
-```bash
-# Port-forward the OTLP endpoint
-kubectl port-forward -n observability svc/otel-collector 4318:4318
+| File | Purpose |
+| --- | --- |
+| [values.yaml](values.yaml) | Persistent, single-replica stack with generated S3 credentials |
+| [values-dev.yaml](values-dev.yaml) | Ephemeral Grafana and Tempo, shorter retention |
+| [minimal-values.yaml](examples/minimal-values.yaml) | Smaller claims for a new testing release |
+| [kind-values.yaml](examples/kind-values.yaml) | Local kind kubelet certificate workaround |
+| [production-values.yaml](examples/production-values.yaml) | External S3 for Mimir. Supply buckets and credentials first |
+| [custom-exporters-values.yaml](examples/custom-exporters-values.yaml) | Mirror traces to an additional TLS endpoint |
 
-# Send logs via OTLP/HTTP
-./scripts/send-otlp-log.sh --endpoint localhost:4318 --message "Hello from external app"
-```
+For example, `make install RELEASE_NAME=demo NAMESPACE=telemetry VALUES_FILE=values-dev.yaml` installs a separate stack. Pass the same variables to subsequent Make commands. Use one embedded store per namespace and a unique release name per cluster. Use `make help` for all targets.
 
-The stack supports all OTLP signals:
-- **Logs**: Sent to Loki via OTLP (requires Loki 3.0+)
-- **Metrics**: Sent to Mimir via OTLP  
-- **Traces**: Sent to Tempo via OTLP
+## Locked components
 
-### Examples
+| Chart | Chart version | Application | Role |
+| --- | --- | --- | --- |
+| [grafana-community/grafana](https://github.com/grafana-community/helm-charts/tree/main/charts/grafana) | 15.5.3 | 13.4.1 | Grafana with three provisioned data sources |
+| [grafana-community/loki](https://github.com/grafana-community/helm-charts/tree/main/charts/loki) | 22.6.0 | 3.7.11 | Monolithic log storage, TSDB v13, seven days |
+| [grafana-community/tempo](https://github.com/grafana-community/helm-charts/tree/main/charts/tempo) | 3.2.2 | 3.1.2 | Single-binary tracing, 48 hours |
+| [grafana/mimir-distributed](https://github.com/grafana/mimir/tree/main/operations/helm/charts/mimir-distributed) | 6.2.3 | 3.2.7 | Classic ingestion, seven days |
+| [seaweedfs/seaweedfs](https://github.com/seaweedfs/seaweedfs/tree/master/k8s/charts/seaweedfs) | 4.59.0 | 4.59 | Local S3 storage for metrics, rules and alerts |
+| [open-telemetry/opentelemetry-collector](https://github.com/open-telemetry/opentelemetry-helm-charts/tree/main/charts/opentelemetry-collector) | 0.185.0 | 0.167.0 | Kubernetes Collector DaemonSet |
 
-See `examples/` directory:
-- `minimal-values.yaml` - Minimal resources
-- `production-values.yaml` - Production config
-- `custom-exporters-values.yaml` - Custom exporters
+Run `make deps` to build from [Chart.lock](Chart.lock) and `make lint` to validate all profiles. [CI](.github/workflows/kind.yaml) installs the chart on kind, checks Grafana and telemetry readback, upgrades the release and repeats the checks. On same-repository pull requests, a separate job updates one review comment with the tested commit, results, metrics counts, trace IDs and a link to the logs. Forks keep read-only checks. See [operations and migration](docs/README.md) for sizing, troubleshooting and backup requirements.
 
-### Test Scripts
+## Background
 
-The repository includes test scripts for external OTLP ingestion:
-- `scripts/send-otlp-log.sh` - Send OTLP logs from external sources
-- `scripts/test-external-metrics.sh` - Test external metrics ingestion
-- `scripts/test-installation.sh` - Verify stack installation
-
-## Usage
-
-### Access Grafana
-
-```bash
-make grafana
-# In another terminal, retrieve the password for admin at http://localhost:3000
-kubectl -n observability get secret otel-lgtm-grafana -o jsonpath='{.data.admin-password}' | base64 -d && echo
-```
-
-### Check Status
-
-```bash
-make status
-```
-
-### View Logs
-
-```bash
-kubectl logs -n observability -l app.kubernetes.io/component=opentelemetry-collector
-```
-
-## Common Tasks
-
-### Upgrade
-
-```bash
-make upgrade
-```
-
-### Uninstall
-
-```bash
-# Remove stack only
-make uninstall
-
-# Remove everything including cert-manager
-make uninstall-all
-```
-
-### Scale Gateway
-
-```bash
-kubectl scale deployment -n observability otel-gateway --replicas=3
-```
-
-## Makefile Targets
-
-```bash
-make help                   # Show all targets
-make deps                   # Update dependencies
-make install-cert-manager   # Install cert-manager
-make install                # Install the chart
-make install-minimal        # Install with minimal resources
-make upgrade                # Upgrade the chart
-make uninstall              # Uninstall the chart
-make uninstall-all          # Uninstall everything
-make status                 # Show deployment status
-make grafana                # Port forward to Grafana
-make lint                   # Lint the chart
-make template               # Generate manifests
-make package                # Package the chart
-make clean                  # Clean generated files
-```
-
-## Upstream Chart Status
-
-> Last verified on 2026-10-24 against the `grafana`, `grafana-community` and `open-telemetry` Helm repositories.
-
-In late 2025, Grafana Labs moved the community-maintained charts out of [grafana/helm-charts](https://github.com/grafana/helm-charts) to [grafana-community/helm-charts](https://github.com/grafana-community/helm-charts) ([grafana/helm-charts#3955](https://github.com/grafana/helm-charts/issues/3955)). The charts left behind are flagged `deprecated: true` and receive no further updates. The versions locked by this chart still install, but they no longer get bug or security fixes.
-
-| Component | Locked in `Chart.lock` (app version) | Upstream status | Maintained replacement (latest) |
-|-----------|--------------------------------------|-----------------|---------------------------------|
-| Grafana | `grafana-community/grafana` 15.5.3 (13.4.1) | **Maintained** in `grafana-community` (moved from the deprecated `grafana/grafana` chart; migrated December 23, 2026) | `grafana-community/grafana` 15.5.3 (13.4.1) |
-| Loki | `grafana/loki-distributed` 0.80.5 (chart targets 2.9.13, image overridden to 3.0.0) | **Deprecated**: no longer receives updates or support | `grafana-community/loki` 19.2.0 (3.7.9) with `deploymentMode: Distributed`. The `grafana/loki` chart has been GEL-only since March 16, 2026 ([grafana/loki#20705](https://github.com/grafana/loki/issues/20705)) |
-| Tempo | `grafana/tempo-distributed` 1.48.1 (2.8.2) | **Deprecated**: moved to `grafana-community`; updates are published there since January 30, 2026 | `grafana-community/tempo-distributed` 3.16.0 (3.1.1) |
-| Mimir | `grafana/mimir-distributed` 5.8.0 (2.17.0) | Maintained by Grafana Labs (source in [grafana/mimir](https://github.com/grafana/mimir/tree/main/operations/helm/charts/mimir-distributed)) | `grafana/mimir-distributed` 6.2.1 (3.2.1) |
-| OpenTelemetry | `open-telemetry/opentelemetry-kube-stack` 0.11.1 (0.129.1) | Maintained | `open-telemetry/opentelemetry-kube-stack` 0.25.1 (0.161.0) |
-
-Two other deprecated Grafana charts are relevant even though this chart does not install them:
-
-- **`grafana/lgtm-distributed`** was deprecated in November 2025 ([grafana/helm-charts#3977](https://github.com/grafana/helm-charts/pull/3977)) and was not carried over to `grafana-community`. This chart does **not** depend on it. It composes the individual component charts listed above.
-- **`grafana/grafana-agent-operator`** is deprecated because Grafana Agent reached end of support at the end of 2025. Mimir and Tempo include it only as an optional meta-monitoring subchart, and it is disabled here.
-
-To check the current flags yourself:
-
-```bash
-helm repo update grafana
-for c in grafana loki-distributed tempo-distributed mimir-distributed lgtm-distributed; do
-  printf '%-20s ' "$c"; helm show chart grafana/$c | grep -E '^(version|deprecated):' | tr '\n' ' '; echo
-done
-```
-
-### Migrating to the maintained charts
-
-Switching to the maintained charts requires migration work, not just a version bump:
-
-- **Repository**: add `helm repo add grafana-community https://grafana-community.github.io/helm-charts` (or use `oci://ghcr.io/grafana-community/helm-charts`), then point the remaining `loki` and `tempo-distributed` dependencies at it (`grafana` already points there).
-- **Loki**: replace `loki-distributed` with the `loki` chart in `Distributed` mode. That mode requires object storage, so the current `filesystem` configuration cannot be carried over. Follow [Migrate from `loki-distributed`](https://grafana.com/docs/loki/latest/setup/migrate/migrate-from-distributed/) to avoid losing data.
-- **Tempo 3.x**: ingesters are replaced by a Kafka-backed write path (live-store and block-builder), and chart 3.0.0 removed the bundled MinIO subchart. See the chart's [UPGRADE.md](https://github.com/grafana-community/helm-charts/blob/main/charts/tempo-distributed/UPGRADE.md).
-- **Mimir 6.x**: ingest storage (Kafka) is the default architecture. The `nginx` section was removed in favor of `gateway`, so the `<release>-mimir-nginx` URLs used by the Grafana data source and the OTel exporters change. Kubernetes 1.32+ is required. See the [CHANGELOG](https://github.com/grafana/mimir/blob/main/operations/helm/charts/mimir-distributed/CHANGELOG.md).
-- **Grafana**: migrated to `grafana-community/grafana` 15.5.3 (Grafana 13.4.1) on December 23, 2026. The community chart continues the `grafana/grafana` chart in a new repository; move any `lgtm-distributed.grafana` overrides to top-level `grafana` to apply them. The production example enables ingress and a 10Gi volume with one SQLite replica and Recreate upgrades, which incur downtime. Configure shared PostgreSQL or MySQL and revisit storage before scaling out. Note the default image is now the `-distroless` variant and Kubernetes 1.25+ is required.
-
-## References
-
-- 📖 [Deploying an OpenTelemetry-native LGTM Stack on Kubernetes](https://awsmorocco.com/deploying-an-opentelemetry-native-lgtm-stack-on-kubernetes-6ed210e88d14) - Detailed implementation guide
-- 🐳 [docker-otel-lgtm](https://github.com/grafana/docker-otel-lgtm) - Docker Compose version
+The [original deployment article](https://awsmorocco.com/deploying-an-opentelemetry-native-lgtm-stack-on-kubernetes-6ed210e88d14) describes the earlier architecture. This project was inspired by [docker-otel-lgtm](https://github.com/grafana/docker-otel-lgtm).
 
 ## License
 

@@ -1,60 +1,27 @@
-# Example: Minimal Configuration
-# This values file provides a minimal setup for testing
-
-lgtm:
-  enabled: true
-
-otel:
-  enabled: true
-
-# Reduce resource requirements for testing
+# Smaller persistent disks for short-lived clusters. Use a new release.
 grafana:
-  enabled: true
-
-lgtm-distributed:
-  mimir:
-    enabled: true
-    # Disable Grafana Agent Operator (we use OpenTelemetry)
-    metaMonitoring:
-      grafanaAgent:
-        enabled: false
-        installOperator: false
-      serviceMonitor:
-        enabled: false
-    # Single replica configuration
-    ingester:
-      replicas: 1
-      zoneAwareReplication:
-        enabled: false
-    querier:
-      replicas: 1
-    query_scheduler:
-      replicas: 1
-    store_gateway:
-      replicas: 1
-      zoneAwareReplication:
-        enabled: false
-  
-  tempo:
-    enabled: true
-    ingester:
-      replicas: 1
-  
+  persistence:
+    enabled: false
+loki:
+  singleBinary:
+    persistence:
+      size: 2Gi
   loki:
-    enabled: true
-
-opentelemetry-kube-stack:
-  collectors:
-    gateway:
-      enabled: true
-      replicas: 1
-      resources:
-        limits:
-          cpu: 200m
-          memory: 512Mi
-        requests:
-          cpu: 100m
-          memory: 256Mi
-    
-    daemon:
-      enabled: false  # Disable daemon for minimal setup
+    limits_config:
+      retention_period: 24h
+tempo:
+  persistence:
+    size: 2Gi
+  tempo:
+    retention: 6h
+seaweedfs:
+  allInOne:
+    data:
+      size: 3Gi
+mimir:
+  overrides_exporter:
+    enabled: false
+  mimir:
+    structuredConfig:
+      limits:
+        compactor_blocks_retention_period: 1d

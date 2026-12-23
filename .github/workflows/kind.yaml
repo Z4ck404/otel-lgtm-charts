@@ -12,35 +12,138 @@ jobs:
   kind:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      versions: ${{ steps.versions.outputs.stack }}
+      validate: ${{ steps.validate.outcome }}
+      cluster: ${{ steps.cluster.outcome }}
+      install: ${{ steps.install.outcome }}
+      fresh: ${{ steps.fresh.outcome }}
+      upgrade: ${{ steps.upgrade.outcome }}
+      repeat: ${{ steps.repeat.outcome }}
+      fresh_marker: ${{ steps.fresh.outputs.marker }}
+      fresh_series: ${{ steps.fresh.outputs.series }}
+      repeat_marker: ${{ steps.repeat.outputs.marker }}
+      repeat_series: ${{ steps.repeat.outputs.series }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5.1.0
         with:
-          version: v3.18.4
-      - name: Build locked dependencies and validate examples
+          version: v3.22.2
+      - id: validate
+        name: Build locked dependencies and validate examples
         run: |
           make deps
           git diff --exit-code -- Chart.lock
-          helm lint .
-          for values in values-dev.yaml examples/*.yaml; do
-            helm template otel-lgtm . -f "$values" >/dev/null
-          done
-      - uses: helm/kind-action@v1.12.0
+          make lint
+      - id: cluster
+        uses: helm/kind-action@v1.15.2
         with:
-          version: v0.29.0
-          node_image: kindest/node:v1.33.1
+          version: v0.33.0
+          node_image: kindest/node:v1.36.4
           cluster_name: lgtm
-      - name: Install cert-manager and the full stack
+      - id: versions
+        name: Record test environment
         run: |
-          helm install cert-manager jetstack/cert-manager --version v1.17.2 \
-            -n cert-manager --create-namespace --set crds.enabled=true --wait --timeout 5m
-          helm install otel-lgtm . -n observability --create-namespace --timeout 12m
-      - name: Verify workloads and service health
-        run: bash scripts/check-kind.sh
+          k8s=$(kubectl version -o json | jq -r .serverVersion.gitVersion)
+          echo "stack=Kubernetes $k8s · Helm $(helm version --template '{{.Version}}')" >> "$GITHUB_OUTPUT"
+      - id: install
+        name: Install the stack without cluster add-ons
+        run: helm install otel-lgtm . -f examples/kind-values.yaml -n observability --create-namespace --timeout 12m
+      - id: fresh
+        name: Check Grafana, metrics, logs and traces
+        run: make check
+      - id: upgrade
+        name: Verify same-version upgrade and storage hooks
+        run: helm upgrade otel-lgtm . -f examples/kind-values.yaml -n observability --timeout 8m
+      - id: repeat
+        name: Repeat the end-to-end checks after upgrade
+        run: make check
       - name: Diagnose failed install
         if: failure()
         run: |
           kubectl get pods,pvc -A -o wide
           kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp
+
+  report:
+    name: Publish kind evidence
+    needs: kind
+    # Fork PRs use the read-only test job and its logs. Never check out PR code here.
+    if: >-
+      always() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      pull-requests: write
+    concurrency:
+      group: kind-comment-${{ github.event.pull_request.number }}
+    steps:
+      - name: Update the PR test report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RESULT: ${{ needs.kind.result }}
+          CHECKS: ${{ toJSON(needs.kind.outputs) }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          if [[ $(gh api "$repo/pulls/$PR" --jq .head.sha) != "$HEAD_SHA" ]]; then
+            echo "Skipping an outdated PR head."
+            exit 0
+          fi
+
+          status() {
+            case "$1" in
+              success) echo '✅ Passed' ;;
+              failure) echo '❌ Failed' ;;
+              cancelled) echo 'Cancelled' ;;
+              *) echo 'Skipped' ;;
+            esac
+          }
+          row() {
+            local outcome
+            outcome=$(jq -r --arg key "$1" '.[$key]' <<<"$CHECKS")
+            printf '| %s | %s |\n' "$2" "$(status "$outcome")"
+          }
+          evidence() {
+            local marker series
+            marker=$(jq -r --arg key "$1_marker" '.[$key]' <<<"$CHECKS")
+            series=$(jq -r --arg key "$1_series" '.[$key]' <<<"$CHECKS")
+            if [[ "$marker" =~ ^[0-9a-f]{32}$ && "$series" =~ ^[0-9]+$ ]]; then
+              printf '\n- **%s** — %s container CPU series. Loki marker and Tempo trace ID `%s`.\n' "$2" "$series" "$marker"
+            fi
+          }
+
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+          {
+            echo '<!-- kind-e2e-report -->'
+            echo "### kind end-to-end tests · $(status "$RESULT")"
+            echo
+            printf 'PR head `%.12s` · [Run and logs](%s)\n\n' "$HEAD_SHA" "$run"
+            jq -r '.versions // empty' <<<"$CHECKS"
+            echo
+            echo '| Check | Result |'
+            echo '| --- | --- |'
+            row validate 'Locked dependencies, lint and example renders'
+            row cluster 'Create a clean kind cluster'
+            row install 'Install the stack without cluster add-ons'
+            row fresh 'Check workloads, Grafana and all three signals'
+            row upgrade 'Run a same-version Helm upgrade with storage hooks'
+            row repeat 'Repeat checks after upgrade'
+            evidence fresh 'Fresh install'
+            evidence repeat 'After upgrade'
+            echo
+            echo 'The test queries Mimir for container CPU metrics and sends a unique OTLP log and span through the Collector for readback from Loki and Tempo.'
+            echo
+            echo 'Scope covers the kind profile with embedded SeaweedFS. External S3 is render-tested only. Migration from 0.1 is outside this test.'
+          } > report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          id=$(gh api --paginate "$repo/issues/$PR/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- kind-e2e-report -->"))) | .id' | tail -1)
+          if [[ -n "$id" ]]; then
+            gh api --method PATCH "$repo/issues/comments/$id" -F body=@report.md --jq .html_url
+          else
+            gh api --method POST "$repo/issues/$PR/comments" -F body=@report.md --jq .html_url
+          fi

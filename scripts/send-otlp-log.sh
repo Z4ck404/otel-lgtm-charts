@@ -4,7 +4,7 @@ set -euo pipefail
 
 DEFAULT_NAMESPACE="observability"
 DEFAULT_RELEASE="otel-lgtm"
-DEFAULT_SERVICE="otel-collector"
+DEFAULT_SERVICE=""
 DEFAULT_MESSAGE="Hello from the external OTLP log script"
 DEFAULT_SEVERITY="INFO"
 DEFAULT_SERVICE_ATTR="external-log-generator"
@@ -13,7 +13,7 @@ DEFAULT_ENV_ATTR="external"
 print_usage() {
   cat <<'EOF'
 Send a single OpenTelemetry log record to the OTLP HTTP endpoint exposed by the
-OpenTelemetry gateway (which forwards to Loki).
+OpenTelemetry collector (which forwards to Loki).
 
 Usage:
   scripts/send-otlp-log.sh [options]
@@ -21,10 +21,10 @@ Usage:
 Options:
   -e, --endpoint <host:port>   Target OTLP HTTP endpoint (e.g. otel.example.com:4318).
                                If omitted, the script attempts to discover the endpoint
-                               via kubectl by inspecting the gateway service.
+                               via kubectl by inspecting the collector service.
   -n, --namespace <name>       Namespace where the chart is installed (default: observability).
   -r, --release <name>         Helm release name (default: otel-lgtm).
-  -s, --service <name>         Gateway service name (default: otel-collector).
+  -s, --service <name>         Collector service name (default: <release>-collector).
       --service-name <value>   Resource attribute service.name (default: external-log-generator).
       --environment <value>    Resource attribute deployment.environment (default: external).
   -m, --message <text>         Log body to send (default: "Hello from the external OTLP log script").
@@ -110,6 +110,11 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ -z "$SERVICE_NAME" ]]; then
+  SERVICE_NAME="$RELEASE"
+  [[ "$RELEASE" == *collector* ]] || SERVICE_NAME="$RELEASE-collector"
+fi
+
 discover_endpoint() {
   if [[ -n "$ENDPOINT" ]]; then
     echo "$ENDPOINT"
@@ -165,7 +170,7 @@ export MESSAGE
 export SEVERITY
 export SERVICE_ATTR
 export ENV_ATTR
-export LOG_COMPONENT="otlp-gateway-script"
+export LOG_COMPONENT="otlp-collector-script"
 export HOSTNAME_ATTR="$(hostname 2>/dev/null || echo "local-runner")"
 
 PAYLOAD=$(python3 - <<'PY'

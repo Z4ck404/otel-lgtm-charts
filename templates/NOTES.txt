@@ -1,144 +1,17 @@
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: {{ include "otel-lgtm-stack.fullname" . }}-notes
-  namespace: {{ .Release.Namespace }}
-  labels:
-    {{- include "otel-lgtm-stack.labels" . | nindent 4 }}
-data:
-  notes.txt: |
-    ███████╗████████╗███████╗██╗          ██╗      ██████╗ ████████╗███╗   ███╗
-    ██╔═══██╗╚══██╔══╝██╔════╝██║          ██║     ██╔════╝ ╚══██╔══╝████╗ ████║
-    ██║   ██║   ██║   █████╗  ██║     ████╗██║     ██║  ███╗   ██║   ██╔████╔██║
-    ██║   ██║   ██║   ██╔══╝  ██║     ╚═══╝██║     ██║   ██║   ██║   ██║╚██╔╝██║
-    ╚██████╔╝   ██║   ███████╗███████╗     ███████╗╚██████╔╝   ██║   ██║ ╚═╝ ██║
-     ╚═════╝    ╚═╝   ╚══════╝╚══════╝     ╚══════╝ ╚═════╝    ╚═╝   ╚═╝     ╚═╝
-    
-    OpenTelemetry + LGTM Stack has been successfully installed!
-    
-    Release Name: {{ .Release.Name }}
-    Namespace: {{ .Release.Namespace }}
-    
-    ┌─────────────────────────────────────────────────────────────────────────┐
-    │                      INSTALLED COMPONENTS                                 │
-    └─────────────────────────────────────────────────────────────────────────┘
-    
-    ✓ LGTM Stack
-      {{- if .Values.grafana.enabled }}
-      - Grafana: Enabled
-      {{- end }}
-      {{- if .Values.loki.enabled }}
-      - Loki: Enabled (Logs)
-      {{- end }}
-      {{- if .Values.mimir.enabled }}
-      - Mimir: Enabled (Metrics)
-      {{- end }}
-      {{- if .Values.tempo.enabled }}
-      - Tempo: Enabled (Traces)
-      {{- end }}
-    
-    {{- if .Values.otel.enabled }}
-    ✓ OpenTelemetry
-      {{- if index .Values.otel "collectors" "gateway" "enabled" }}
-      - Gateway Collector: Enabled
-      {{- end }}
-      {{- if index .Values.otel "collectors" "daemon" "enabled" }}
-      - Daemon Collector: Enabled (DaemonSet)
-      {{- end }}
-    {{- end }}
-    
-    ┌─────────────────────────────────────────────────────────────────────────┐
-    │                      ACCESSING GRAFANA                                    │
-    └─────────────────────────────────────────────────────────────────────────┘
-    
-    {{- if .Values.grafana.enabled }}
-    1. Get the Grafana URL by running:
-    
-       kubectl port-forward -n {{ .Release.Namespace }} svc/{{ .Release.Name }}-grafana 3000:80
-    
-    2. Open your browser to: http://localhost:3000
-    
-    3. For the default setup, sign in as admin with the generated password:
-       kubectl -n {{ .Release.Namespace }} get secret {{ include "grafana.fullname" .Subcharts.grafana }} -o jsonpath='{.data.admin-password}' | base64 -d && echo
-    
-    4. Explore your data:
-       - Logs: Navigate to Explore > Select "Loki"
-       - Metrics: Navigate to Explore > Select "Mimir"
-       - Traces: Navigate to Explore > Select "Tempo"
-    {{- end }}
-    
-    ┌─────────────────────────────────────────────────────────────────────────┐
-    │                  OPENTELEMETRY GATEWAY ENDPOINTS                          │
-    └─────────────────────────────────────────────────────────────────────────┘
-    
-    {{- if index .Values.otel "collectors" "gateway" "enabled" }}
-    The OpenTelemetry Gateway is ready to receive telemetry data:
-    
-    OTLP/gRPC Endpoint:
-      Service: {{ .Release.Name }}-otel-gateway:4317
-      
-    OTLP/HTTP Endpoint:
-      Service: {{ .Release.Name }}-otel-gateway:4318
-    
-    Configure your applications to send telemetry data to these endpoints.
-    
-    Example environment variables:
-      OTEL_EXPORTER_OTLP_ENDPOINT=http://{{ .Release.Name }}-otel-gateway:4318
-      OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-    {{- end }}
-    
-    ┌─────────────────────────────────────────────────────────────────────────┐
-    │                      VERIFICATION COMMANDS                                │
-    └─────────────────────────────────────────────────────────────────────────┘
-    
-    Check pod status:
-      kubectl get pods -n {{ .Release.Namespace }}
-    
-    Check services:
-      kubectl get svc -n {{ .Release.Namespace }}
-    
-    View gateway logs:
-      kubectl logs -n {{ .Release.Namespace }} -l app.kubernetes.io/component=opentelemetry-collector,collector=gateway
-    
-    View daemon logs:
-      kubectl logs -n {{ .Release.Namespace }} -l app.kubernetes.io/component=opentelemetry-collector,collector=daemon
-    
-    ┌─────────────────────────────────────────────────────────────────────────┐
-    │                      NEXT STEPS                                           │
-    └─────────────────────────────────────────────────────────────────────────┘
-    
-    1. Wait for all pods to be in Running state
-    2. Access Grafana and explore the pre-configured datasources
-    3. Configure your applications to send telemetry to the OTLP endpoints
-    4. View your telemetry data in Grafana
-    
-    For more information, see:
-      https://opentelemetry.io/docs/
-      https://grafana.com/docs/
-    
-    ┌─────────────────────────────────────────────────────────────────────────┐
-    │                      TROUBLESHOOTING                                      │
-    └─────────────────────────────────────────────────────────────────────────┘
-    
-    If you encounter issues:
-    
-    1. Check if all pods are running:
-       kubectl get pods -n {{ .Release.Namespace }}
-    
-    2. Check pod logs for errors:
-       kubectl logs -n {{ .Release.Namespace }} <pod-name>
-    
-    3. Verify service endpoints:
-       kubectl get endpoints -n {{ .Release.Namespace }}
-    
-    4. Test OTLP endpoint connectivity:
-       kubectl run -it --rm debug --image=curlimages/curl --restart=Never -- \
-         curl -v http://{{ .Release.Name }}-otel-gateway:4318/v1/traces
-    
-    For support, visit:
-      - OpenTelemetry: https://github.com/open-telemetry/opentelemetry-helm-charts
-      - Grafana: https://github.com/grafana/helm-charts
-    
-    ═══════════════════════════════════════════════════════════════════════════
-    Happy Observing! 🚀
-    ═══════════════════════════════════════════════════════════════════════════
+{{- if .Values.grafana.enabled }}
+Open http://localhost:3000 after starting this port forward:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "grafana.fullname" .Subcharts.grafana }} 3000:80
+{{- if not .Values.grafana.admin.existingSecret }}
+Retrieve the admin password in a second terminal:
+  kubectl -n {{ .Release.Namespace }} get secret {{ include "grafana.fullname" .Subcharts.grafana }} -o jsonpath='{.data.admin-password}' | base64 -d && echo
+{{- end }}
+{{- end }}
+{{- if .Values.otel.enabled }}
+
+In-cluster OTLP/HTTP endpoint:
+  http://{{ include "opentelemetry-collector.fullname" .Subcharts.otel }}.{{ .Release.Namespace }}.svc:4318
+Use port 4317 for OTLP/gRPC.
+{{- end }}
+
+Helm has applied the release. Wait for rollout and check all three signals with:
+  bash scripts/check-kind.sh {{ .Release.Namespace }} {{ .Release.Name }}

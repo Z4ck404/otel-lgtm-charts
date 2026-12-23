@@ -23,3 +23,4 @@ test-output/
 values-local.yaml
 secrets.yaml
 .env
+manifests.yaml
